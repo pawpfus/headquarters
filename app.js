@@ -976,6 +976,83 @@ function dindingGaris(g,peta){
     }
   }
 }
+/* --- BAYANGAN JATUH BERARAH ---------------------------------------------
+   contact() memberi bayangan tapak yang rapat di kaki benda - cukup untuk
+   menempelkannya ke lantai, tapi tak menyatakan arah cahaya. Tanpa bayangan
+   yang JATUH, tiap benda tampak diterangi dari segala arah sekaligus, dan
+   itulah yang paling membuat pixel art terbaca datar dan tua.
+   Arahnya tidak dikarang: box3() sudah menaruh sisi membayang di KANAN, jadi
+   cahaya datang dari kiri - bayangan jatuh ke kanan-bawah. Panjangnya ikut
+   oy, tinggi benda, jadi lemari melempar lebih jauh daripada pot.
+   Warnanya tidak dicampur HITAM. Piksel lantai digelapkan lalu ronanya
+   digeser ke biru - persis bahasa ramp().lo. Bayangan yang dicampur hitam
+   terbaca sebagai kotoran; yang bergeser ke biru terbaca sebagai cahaya
+   langit yang terhalang. Hasilnya PEKAT, bukan lapisan alfa, jadi paletnya
+   tak melahirkan ratusan warna campuran seperti asap hutan dulu.
+   TIDAK bisa dicat dari dalam buildBG*(): ketiganya dipanggil sebelum
+   perabot lantainya dibuat, jadi benda yang menjatuhkan bayangan belum ada.
+   Karena itu ini langkah tersendiri. */
+const _memoBayang=[{},{}];
+function _redup(r,g,b,tingkat){
+  const kunci=(r<<16)|(g<<8)|b, memo=_memoBayang[tingkat];
+  const ada=memo[kunci]; if(ada)return ada;
+  const [H,S,L]=_toHsl(r,g,b);
+  const gelap=tingkat===0?0.72:0.88,
+        geser=tingkat===0?0.10:0.05,
+        jen  =tingkat===0?1.12:1.06;
+  const hasil=_hx(_toHex(_toward(H,240,geser),Math.min(1,S*jen),Math.max(0.02,L*gelap)));
+  memo[kunci]=hasil; return hasil;
+}
+function bayangPerabot(n){
+  if(n===3)return;                    /* hutan: cahayanya dari api, bukan matahari */
+  const daftar=FURNS[n]; if(!daftar||!daftar.length)return;
+  const kanvas=n===0?bg :n===1?bg2 :bg3;
+  const peta  =n===0?MAP:n===1?MAP2:MAP3;
+  const inti=new Uint8Array(W*H);
+  for(const f of daftar){
+    if(!f||!f.canvas)continue;
+    const tg=f.oy|0; if(tg<5)continue;            /* benda rata tak melempar apa-apa */
+    const dx=Math.round(tg*0.34), dy=Math.round(tg*0.15);
+    const cw=f.canvas.width, ch=f.canvas.height;
+    const d=f.canvas.getContext('2d').getImageData(0,0,cw,ch).data;
+    /* Yang melempar bayangan ke lantai hanya TAPAK benda - baris oy ke bawah.
+       Percobaan pertama memakai SELURUH siluet, termasuk bagian tinggi yang
+       digambar ke atas; bayangannya lalu mendarat di tempat PUNCAK benda
+       berada, dan terbaca sebagai noda melayang, bukan bayangan.
+       Bayangannya juga DISERET dari kaki benda sampai ujungnya, bukan
+       dilompatkan sejauh dx sekaligus - kalau dilompatkan, ia putus dari
+       benda yang menjatuhkannya. */
+    const langkah=Math.max(Math.abs(dx),Math.abs(dy),1);
+    for(let y=tg;y<ch;y++)for(let x=0;x<cw;x++){
+      if(d[(y*cw+x)*4+3]<200)continue;            /* bayangan kontak & pendar dilewati */
+      for(let s=1;s<=langkah;s++){
+        const px=f.px+x+Math.round(dx*s/langkah),
+              py=f.py+y+Math.round(dy*s/langkah);
+        if(px<0||py<0||px>=W||py>=H)continue;
+        if(peta[py>>4][px>>4]!=='.')continue;     /* jangan menetes ke dinding */
+        inti[py*W+px]=1;
+      }
+    }
+  }
+  /* penumbra: cincin selebar 1 px di sekeliling inti supaya tepinya tak
+     seperti digunting - tetap piksel pekat, bukan gradien */
+  const tepi=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const p=y*W+x; if(inti[p])continue;
+    if(peta[y>>4][x>>4]!=='.')continue;
+    if((x>0&&inti[p-1])||(x<W-1&&inti[p+1])||
+       (y>0&&inti[p-W])||(y<H-1&&inti[p+W]))tepi[p]=1;
+  }
+  const g2=kanvas.getContext('2d');
+  const img=g2.getImageData(0,0,W,H), d=img.data;
+  for(let p=0;p<W*H;p++){
+    const t=inti[p]?0:(tepi[p]?1:-1); if(t<0)continue;
+    const i=p*4, w=_redup(d[i],d[i+1],d[i+2],t);
+    d[i]=w[0];d[i+1]=w[1];d[i+2]=w[2];
+  }
+  g2.putImageData(img,0,0);
+}
+
 /* Pudarkan sebuah sprite ke arang: warnanya dilunturkan dulu ke abu, lalu
    dicampur ke jelaga. Piksel yang MENYALA ditahan (k dikecilkan) — nyala itu
    yang membedakan pos yang masih dijaga dari reruntuhan. */
@@ -4172,6 +4249,10 @@ FURNS.push([ksaT]);ANIMS.push([ksaAnim]);
 /* kembalikan rujukan aktif ke lantai 1 */
 FURN=FURNS[0];anims=ANIMS[0];
 
+/* Ketiga latar dalam/luar sudah dipanggang jauh di atas, saat perabotnya
+   belum ada. Baru di sini daftarnya lengkap, jadi di sini bayangannya dicat. */
+[0,1,2].forEach(bayangPerabot);
+
 /* =========================================================================
    PEMAIN
    ========================================================================= */
@@ -5674,8 +5755,18 @@ function render(t){
     }
     const jp=player.jumpT>0?Math.sin(Math.PI*(1-player.jumpT/JUMP_DUR))*10:0;
     const sw2=jp>2?6:10;                                       // bayangan mengecil di udara
-    cx.fillStyle='rgba(0,0,0,.28)';
-    cx.fillRect(Math.round(player.x)-sw2/2,Math.round(player.y)-2,sw2,3);
+    /* Bayangan pemain memakai arah cahaya yang sama dengan perabot - dari
+       kiri-atas, jadi digeser ke kanan. Sejak perabot punya bayangan
+       berarah, kotak rata persis di bawah kaki terbaca sebagai tempelan.
+       Bentuknya dilengkungkan (baris tengah paling lebar) dan diberi tepi
+       lebih pudar, meniru inti+penumbra yang dipakai bayangPerabot(). */
+    const sx=Math.round(player.x)-sw2/2+2, sy=Math.round(player.y)-2;
+    cx.fillStyle='rgba(0,0,0,.30)';
+    cx.fillRect(sx+1,sy,     sw2-2,1);
+    cx.fillRect(sx,  sy+1,   sw2,  1);
+    cx.fillRect(sx+1,sy+2,   sw2-2,1);
+    cx.fillStyle='rgba(0,0,0,.13)';
+    cx.fillRect(sx-1,sy+1,1,1); cx.fillRect(sx+sw2,sy+1,1,1);
     const fr=jp>0?0:(player.moving?[1,0,2,0][Math.floor(player.animT*8)%4]:0);
     const spr=SPR[player.dir][fr];
     cx.drawImage(spr,Math.round(player.x)-(spr.width>>1),Math.round(player.y)-16-Math.round(jp));
@@ -6084,7 +6175,7 @@ function drawAsap(g,t){
 }
 const bgBuild=[()=>buildBG(),()=>buildBG2(),()=>buildBG3(),()=>buildBG4()];
 const bgDirty=[false,false,false,false];
-function buildFloorBG(n){bgBuild[n]();bgDirty[n]=false;}
+function buildFloorBG(n){bgBuild[n]();bayangPerabot(n);bgDirty[n]=false;}
 function syncFloorBG(n){if(bgDirty[n])buildFloorBG(n);}
 function tickSky(){
   daylight=daylightAt(curHour());                 // halus tiap frame (untuk grade warna)
