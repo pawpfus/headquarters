@@ -1070,13 +1070,64 @@ function gradeHangus(g,w,h,kuat=0.55){
   }
   g.putImageData(img,0,0);
 }
+/* --- TIER SOROT ----------------------------------------------------------
+   Diukur sebelum ditulis: di keempat area, 30% TERATAS rentang terang cuma
+   berisi 0-0,5% piksel. Kosakata BAYANGAN proyek ini lengkap dan sistematis
+   - contact() dipakai 38x, .lo 94x, .out 63x. Kosakata CAHAYA praktis tak
+   ada: rimAtas() dipakai sekali, box3() sekali, mkGlow() sekali. ramp().hi
+   pun cuma menambah 10% terang, jadi di atas warna dasar yang gelap ia
+   mendarat di nada tengah, bukan sorot. Separuh bahasanya saja yang dipakai.
+
+   Piksel TERATAS tiap kolom dicerahkan ke arah warna sumber cahayanya.
+   Ronanya harus sewarna lampunya - rim yang tak sewarna sumbernya terbaca
+   sebagai salah cetak, bukan sebagai cahaya (catatan yang sama sudah ada di
+   rimAtas(), dan itu sebabnya tiap area punya ronanya sendiri).
+
+   AMBANG-nya yang membuat ini bukan sekadar rimAtas() disebar rata: piksel
+   yang MEMANG sudah terang dilewati. Tanpa itu layar monitor, nyala tungku
+   dan pita hazard ikut tercuci, dan tiap benda jadi bergaris atas seragam
+   tak peduli ia menghadap cahaya atau tidak - terbaca mekanis, bukan terang.
+
+   Ronanya disimpan di objek perabotnya (rona), bukan dibaca ulang saat
+   mengecat ulang: repaintSeasonal() dan repaintTrees() berjalan jauh
+   belakangan, saat KILAU_KINI sudah menunjuk area lain. */
+const KILAU_DINGIN=[150,186,212,0.34];   // strip lampu di dalam gedung
+const KILAU_HANGAT=[255,238,196,0.28];   // matahari di area luar
+const KILAU_BARA  =[196,120,58,0.26];    // hutan: cahayanya dari bara, bukan langit
+let KILAU_KINI=KILAU_DINGIN;
+/* Ambangnya DIUKUR, bukan dikira. Tebakan pertama 150 mati total: piksel
+   tepi-atas paling terang di seluruh permainan cuma 129/134/93/45, karena
+   benda yang menyala selalu duduk di TENGAH sprite - tepi atasnya hampir
+   selalu punggung atau garis luar yang gelap. Pada 100, dek arsip
+   melewatkan 20,8% tepi-atasnya (di sana memang ada panel terang yang akan
+   tercuci), sementara ruang kerja cuma 0,9% dan area luar 0%. Jadi ia
+   menyala persis di tempat yang perlu dilindungi, dan diam di tempat lain. */
+const KILAU_AMBANG=100;
+function kilau(g,w,h,rona){
+  const [rr,gg,bb,k]=rona||KILAU_KINI;
+  const img=g.getImageData(0,0,w,h), d=img.data;
+  for(let x=0;x<w;x++)for(let y=0;y<h;y++){
+    const i=(y*w+x)*4;
+    if(d[i+3]<200)continue;                       /* cari piksel teratas kolom ini */
+    const L=d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11;
+    if(L<KILAU_AMBANG){                           /* yang sudah terang dibiarkan */
+      d[i]  =Math.round(d[i]  *(1-k)+rr*k);
+      d[i+1]=Math.round(d[i+1]*(1-k)+gg*k);
+      d[i+2]=Math.round(d[i+2]*(1-k)+bb*k);
+    }
+    break;
+  }
+  g.putImageData(img,0,0);
+}
 function furn(rect,oy,paint){
   const c=document.createElement('canvas');
   c.width=rect.w*T;c.height=rect.h*T+oy;
   const g=c.getContext('2d');
   paint(g,c.width,c.height);
   outlineSilhouette(g,c.width,c.height);
-  return {rect,oy,canvas:c,px:rect.x*T,py:rect.y*T-oy,baseY:(rect.y+rect.h)*T,paint};
+  kilau(g,c.width,c.height,KILAU_KINI);
+  return {rect,oy,canvas:c,px:rect.x*T,py:rect.y*T-oy,baseY:(rect.y+rect.h)*T,paint,
+          rona:KILAU_KINI};
 }
 /* --- MUSIM DI DALAM GEDUNG --------------------------------------------------
    Kanvas furnitur dipanggang SEKALI, jadi perabot yang warnanya ikut musim
@@ -1091,6 +1142,7 @@ function repaintSeasonal(){
     g.clearRect(0,0,c.width,c.height);
     f.paint(g,c.width,c.height);
     outlineSilhouette(g,c.width,c.height);
+    kilau(g,c.width,c.height,f.rona);        /* kalau dilewati, rim hilang tiap ganti musim */
   }
 }
 let anims=[];     // {fn(g,t)} digambar tiap frame di atas furnitur (ditukar per lantai)
@@ -2845,6 +2897,7 @@ buildBG3();
 /* --- perabot & animasi AREA LUAR --- */
 FURN=[];anims=[];
 /* AREA SAMPLING — menara pengawas kebakaran (fire lookout): rangka kayu tinggi + kabin kaca */
+KILAU_KINI=KILAU_BARA;                       /* menara ini hidup di hutan terbakar */
 const ksaT=furn(TOOLS[3].rect,44,(g,w,h)=>{
   const yTop=27, yBot=h-2;
   contact(g,8,h-3,28);
@@ -2881,6 +2934,7 @@ const ksaT=furn(TOOLS[3].rect,44,(g,w,h)=>{
 });
 /* Menara berdiri di HUTAN, bukan di area luar: pendaftarannya menyusul di
    FURNS[3]/ANIMS[3], bukan ke daftar area luar ini. */
+KILAU_KINI=KILAU_HANGAT;                     /* sisa area luar: matahari */
 const ksaAnim={fn:(g,t)=>{                                  // beacon atap + jendela kabin berdenyut
   if(Math.floor(t/600)%2)P(g,'#ff5a4a',ksaT.px+23,ksaT.py-1,2,2);                        // beacon merah puncak
   P(g,`rgba(255,221,150,${(0.22+0.18*Math.sin(t/1400)).toFixed(2)})`,ksaT.px+14,ksaT.py+14,20,3); // jendela
@@ -2994,7 +3048,8 @@ OUT_TREES.forEach(t=>{                    // besar: 3 petak · biasa: 2 petak ·
 function repaintTrees(){                                             // gambar ulang kanopi saat musim berganti
   for(const T of TREEF){const c=T.f.canvas,g=c.getContext('2d');
     g.clearRect(0,0,c.width,c.height);treePaint(T.s,T.opt)(g,c.width,c.height);
-    outlineSilhouette(g,c.width,c.height);}
+    outlineSilhouette(g,c.width,c.height);
+    kilau(g,c.width,c.height,T.f.rona);}     /* sama: tanpa ini rim gugur tiap musim */
 }
 /* --- F: goyangan angin. Pohon dipanggang ke kanvas (statis), jadi kilau daun
        digambar per-frame di atasnya supaya kanopi terasa bergerak. --- */
