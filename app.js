@@ -652,6 +652,72 @@ function spill(g,x,y,w,h,rgb,a=.13){
   P(g,`rgba(${rgb},${(a*.45).toFixed(3)})`,x-3,y,w+6,Math.max(1,h-1));
 }
 
+/* campur dua warna hex: k=0 → a, k=1 → b */
+const campur=(a,b,k)=>{const p=_hx(a),q=_hx(b);
+  return _rgbHex(p[0]+(q[0]-p[0])*k,p[1]+(q[1]-p[1])*k,p[2]+(q[2]-p[2])*k);};
+/* derau nilai yang mulus — dipakai membentuk BERCAK besar bertepi tegas,
+   bukan bintik. Hash-nya 0..1 dan tetap, jadi peta selalu sama. */
+const _acak=(x,y,s)=>{let h=(Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,69069))|0;
+  h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296;};
+function derau(x,y,sk,s){
+  const gx=x/sk,gy=y/sk,ix=Math.floor(gx),iy=Math.floor(gy);
+  let fx=gx-ix,fy=gy-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+  const a=_acak(ix,iy,s),b=_acak(ix+1,iy,s),c=_acak(ix,iy+1,s),d=_acak(ix+1,iy+1,s);
+  return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy;
+}
+/* --- HAMPARAN: tanah lapang tiga nada ------------------------------------
+   Petak dua warna berselang-seling membuat rumput terbaca sebagai papan
+   catur. Di sini nadanya mengikuti derau, jadi batasnya melengkung melintasi
+   petak dan mata tak lagi menemukan kisinya. */
+function petaHamparan(benih,lo,hi){
+  const m=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const v=0.70*derau(x,y*1.35,38,benih)+0.30*derau(x,y*1.35,12,benih+5);
+    m[y*W+x]=v<lo?0:v>hi?2:1;
+  }
+  return m;
+}
+function hamparan(g,peta,nada,x0,y0,w,h){
+  P(g,nada[1],x0,y0,w,h);
+  for(let y=y0;y<y0+h;y++)for(let x=x0;x<x0+w;){
+    const n=peta[y*W+x];let e=x+1;
+    while(e<x0+w&&peta[y*W+e]===n)e++;
+    if(n!==1)P(g,nada[n],x,y,e-x,1);
+    x=e;
+  }
+}
+/* --- GUMPAL DAUN ---------------------------------------------------------
+   Tajuk pohon, rimba di belakang gedung, dan semak hangus dibangun dari
+   gumpal: tiap gumpal diarsir seperti bola (cahaya kiri-atas, arah yang sama
+   dengan seluruh permainan) lalu dibulatkan ke tangga nada yang tegas. Yang
+   lebih rendah digambar belakangan, jadi punggungnya yang terang menimpa
+   perut gelap gumpal di atasnya — dari situlah datang volumenya.
+   Tepi dan batas nadanya bergerigi mengikuti sudut supaya terbaca daun.
+   gp: {x,y,r, p=pipih, k=geser terang, s=benih} · rata = beda terang atas-bawah
+   seluruh tajuk · tajam = 0 daun membulat, 1 semak meranggas · mengembalikan kanvas. */
+const GUMPAL_AMBANG=[-0.22,0.12,0.46,0.74,0.93];
+function gumpalDaun(w,h,gp,nada,rata=0.45,tajam=0){
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d'),img=g.createImageData(w,h),d=img.data,N=nada.map(_hx);
+  for(const q of gp.slice().sort((a,b)=>a.y-b.y)){
+    const ry=q.r*(q.p||0.86), n=Math.max(5,Math.round(q.r*(0.95+0.5*tajam))), f=(q.s||0)*1.7;
+    for(let y=Math.max(0,Math.floor(q.y-ry-2));y<Math.min(h,q.y+ry+2);y++)
+      for(let x=Math.max(0,Math.floor(q.x-q.r-2));x<Math.min(w,q.x+q.r+2);x++){
+        const dx=(x+.5-q.x)/q.r, dy=(y+.5-q.y)/ry, j=Math.hypot(dx,dy), a=Math.atan2(dy,dx);
+        const geri=Math.sin(a*n+f);
+        if(j>0.95-0.12*tajam+0.08*geri+0.14*tajam*Math.sin(a*(n+4)-f*2))continue;
+        const nz=Math.sqrt(Math.max(0,1-j*j));
+        const L=-0.45*dx-0.62*dy+0.62*nz+(0.10+0.10*tajam)*geri*j+(q.k||0)
+                +rata*((h/2-y)/h*0.8+(w/2-x)/w*0.35);
+        let t=0;while(t<GUMPAL_AMBANG.length&&L>GUMPAL_AMBANG[t])t++;
+        const o=N[Math.min(t,N.length-1)],i=(y*w+x)*4;
+        d[i]=o[0];d[i+1]=o[1];d[i+2]=o[2];d[i+3]=255;
+      }
+  }
+  g.putImageData(img,0,0);
+  return c;
+}
+
 /* jendela dinding luar dipakai kedua lantai — daftar jendelanya yang berbeda */
 function drawWindows(g,list){
   /* --- jendela dinding luar: langit ikut waktu + berkas cahaya masuk --- */
@@ -738,6 +804,20 @@ function drawSpaceWindows(g,list){
   }
 }
 
+/* --- PELAT LANTAI --------------------------------------------------------
+   Dulu keempat sisi tiap ubin digaris penuh terang-gelap ditambah empat
+   sekrup: kisinya lebih kontras daripada perabot yang berdiri di atasnya.
+   Sekarang natnya lirih, terangnya hanya sudut kiri-atas, dan nada tiap
+   pelat bergeser tipis — bidangnya terbaca logam, perabotnya yang maju. */
+function pelat(g,px,py,Z,tx,ty){
+  const v=_acak(tx,ty,41), dasar=v<0.22?campur(Z.base,Z.lo,0.16):v>0.80?campur(Z.base,Z.hi,0.13):Z.base;
+  P(g,dasar,px,py,T,T);
+  P(g,campur(dasar,Z.lo,0.72),px,py+T-1,T,1);P(g,campur(dasar,Z.lo,0.72),px+T-1,py,1,T);  // nat
+  P(g,campur(dasar,Z.hi,0.30),px,py,T-1,1);P(g,campur(dasar,Z.hi,0.30),px,py,1,T-1);      // bibir
+  P(g,campur(dasar,Z.hi,0.62),px,py,6,1);P(g,campur(dasar,Z.hi,0.62),px,py,1,4);          // sudut kena cahaya
+  P(g,campur(dasar,Z.lo,0.30),px+1,py+T-2,T-2,1);                                         // bawah meredup
+  if(v>0.50&&v<0.62){P(g,campur(dasar,Z.hi,0.22),px+4,py+5,6,1);P(g,campur(dasar,Z.hi,0.22),px+6,py+7,5,1);} // gores poles
+}
 function buildBG(){
   const g=bgc;
   P(g,'#0c1016',0,0,W,H);
@@ -754,30 +834,25 @@ function buildBG(){
     const px=tx*T,py=ty*T,alt=((tx+ty)%2),r=rnd(tx,ty)%14;
     const z=tx<10?'L':tx<15?'C':(ty<9?'RT':'RB');
     if(z==='L'){                                          // panel akses ruang data
-      const Z=FZ.L;
-      P(g,Z.base,px,py,T,T);
-      P(g,Z.hi,px,py,T,1);P(g,Z.hi,px,py,1,T);            // sisi kena cahaya
-      P(g,Z.lo,px,py+T-1,T,1);P(g,Z.lo,px+T-1,py,1,T);    // nat membayang
-      P(g,'#4a5568',px+1,py+1,1,1);P(g,'#4a5568',px+T-2,py+1,1,1); // sekrup sudut
-      P(g,'#4a5568',px+1,py+T-2,1,1);P(g,'#4a5568',px+T-2,py+T-2,1,1);
+      pelat(g,px,py,FZ.L,tx,ty);
       if(DATA_VENTS.has(tx+','+ty)){P(g,'#12161d',px+4,py+4,8,8);  // panel berlubang menyala (3 saja)
         for(let a=5;a<12;a+=2)for(let b=5;b<12;b+=2)P(g,'rgba(60,200,255,.4)',px+a,py+b,1,1);
         spill(g,px+3,py+12,10,3,'60,200,255',.10);}                // pendarnya menyentuh ubin
     }else if(z==='C'){                                    // lorong — aspal transit
       const Z=FZ.C;
       P(g,Z.base,px,py,T,T);
-      P(g,Z.hi,px,py,T,1);P(g,Z.lo,px,py+T-1,T,1);
+      P(g,campur(Z.base,Z.hi,0.35),px,py,T,1);P(g,campur(Z.base,Z.lo,0.6),px,py+T-1,T,1);
       if(r===1)P(g,'#2e3540',px+5,py+9,6,1);                       // goresan halus
     }else if(z==='RT'){                                   // briefing — pelat halus + grid holo
       const Z=FZ.RT;
       P(g,Z.base,px,py,T,T);
-      P(g,Z.hi,px,py,T,1);P(g,Z.lo,px,py+T-1,T,1);
+      P(g,campur(Z.base,Z.hi,0.35),px,py,T,1);P(g,campur(Z.base,Z.lo,0.6),px,py+T-1,T,1);
       P(g,'rgba(76,201,224,.05)',px,py,T,1);P(g,'rgba(76,201,224,.05)',px,py,1,T);
     }else{                                                // bengkel — pelat bordes
       const Z=alt?FZ.RBa:FZ.RBb;
       P(g,Z.base,px,py,T,T);
       for(const [sx,sy] of [[3,3],[11,11],[11,3],[3,11]]){         // tonjolan bordes bermatra
-        P(g,Z.hi,px+sx,py+sy,2,2);
+        P(g,campur(Z.base,Z.hi,0.55),px+sx,py+sy,2,1);P(g,campur(Z.base,Z.hi,0.25),px+sx,py+sy+1,2,1);
         P(g,Z.lo,px+sx,py+sy+2,2,1);                               // bayang tepat di bawahnya
       }
       P(g,Z.lo,px,py+T-1,T,1);P(g,Z.lo,px+T-1,py,1,T);
@@ -910,7 +985,7 @@ buildBG();
    Warnanya DICAMPUR, bukan ditimpa, supaya warna asli bendanya tetap terbaca.
    Ambang 200 membuat bayangan kontak dan pendar yang memang semi-tembus tidak
    ikut digariskan — yang digariskan hanya badan bendanya. */
-function outlineSilhouette(g,w,h,kuat=0.52){
+function outlineSilhouette(g,w,h,kuat=0.52,tinta=[36,31,48]){
   const img=g.getImageData(0,0,w,h), d=img.data;
   const pekat=(x,y)=>(x<0||y<0||x>=w||y>=h)?0:d[(y*w+x)*4+3];
   const tepi=[];
@@ -919,9 +994,7 @@ function outlineSilhouette(g,w,h,kuat=0.52){
     if(pekat(x-1,y)<200||pekat(x+1,y)<200||pekat(x,y-1)<200||pekat(x,y+1)<200)tepi.push(i);
   }
   for(const i of tepi){
-    d[i]  =Math.round(d[i]  *(1-kuat)+36*kuat);
-    d[i+1]=Math.round(d[i+1]*(1-kuat)+31*kuat);
-    d[i+2]=Math.round(d[i+2]*(1-kuat)+48*kuat);
+    for(let c=0;c<3;c++)d[i+c]=Math.round(d[i+c]*(1-kuat)+tinta[c]*kuat);
   }
   g.putImageData(img,0,0);
 }
@@ -1000,7 +1073,10 @@ function _redup(r,g,b,tingkat){
   const gelap=tingkat===0?0.72:0.88,
         geser=tingkat===0?0.10:0.05,
         jen  =tingkat===0?1.12:1.06;
-  const hasil=_hx(_toHex(_toward(H,240,geser),Math.min(1,S*jen),Math.max(0.02,L*gelap)));
+  /* Dari cokelat (rona ~30) jalan terpendek ke biru lewat MERAH: bayangan di
+     jalan tanah jadi bercak kemerahan. Untuk warna hangat ronanya ditahan. */
+  const hangat=H<75||H>330;
+  const hasil=_hx(_toHex(hangat?H:_toward(H,240,geser),hangat?S*0.94:Math.min(1,S*jen),Math.max(0.02,L*gelap)));
   memo[kunci]=hasil; return hasil;
 }
 function bayangPerabot(n){
@@ -1119,15 +1195,24 @@ function kilau(g,w,h,rona){
   }
   g.putImageData(img,0,0);
 }
-function furn(rect,oy,paint){
+/* Tepi pohon digariskan dengan hijau tergelapnya sendiri, tanpa rim: garis
+   ungu-abu ditambah rim hangat membuat pinggir daun tampak berdebu. */
+function tepiPohon(g,w,h){outlineSilhouette(g,w,h,0.62,_hx(nadaDaun(SN())[0]));}
+/* daun pot cuma selebar 1-2 piksel: garis luar penuh akan menelannya */
+function tepiPot(g,w,h){outlineSilhouette(g,w,h,0.24,[20,24,26]);}
+/* sentuhan akhir sprite, dipakai saat pertama dicat DAN saat dicat ulang */
+function poles(g,c,tepi,rona){
+  if(tepi)tepi(g,c.width,c.height);
+  else{outlineSilhouette(g,c.width,c.height);kilau(g,c.width,c.height,rona);}
+}
+function furn(rect,oy,paint,tepi){
   const c=document.createElement('canvas');
   c.width=rect.w*T;c.height=rect.h*T+oy;
   const g=c.getContext('2d');
   paint(g,c.width,c.height);
-  outlineSilhouette(g,c.width,c.height);
-  kilau(g,c.width,c.height,KILAU_KINI);
+  poles(g,c,tepi,KILAU_KINI);
   return {rect,oy,canvas:c,px:rect.x*T,py:rect.y*T-oy,baseY:(rect.y+rect.h)*T,paint,
-          rona:KILAU_KINI};
+          rona:KILAU_KINI,tepi};
 }
 /* --- MUSIM DI DALAM GEDUNG --------------------------------------------------
    Kanvas furnitur dipanggang SEKALI, jadi perabot yang warnanya ikut musim
@@ -1141,8 +1226,7 @@ function repaintSeasonal(){
     const c=f.canvas,g=c.getContext('2d');
     g.clearRect(0,0,c.width,c.height);
     f.paint(g,c.width,c.height);
-    outlineSilhouette(g,c.width,c.height);
-    kilau(g,c.width,c.height,f.rona);        /* kalau dilewati, rim hilang tiap ganti musim */
+    poles(g,c,f.tepi,f.rona);                /* kalau dilewati, tepinya hilang tiap ganti musim */
   }
 }
 let anims=[];     // {fn(g,t)} digambar tiap frame di atas furnitur (ditukar per lantai)
@@ -1449,23 +1533,24 @@ FURN.push(rackA,rackB,crates);
 /* --- dekor pengisi ruangan: pot, bangku, drum, kabinet, rak alat, tong --- */
 /* daun pot ikut palet musim yang sedang berjalan di luar — di dalam gedung pun
    terasa musimnya bergeser (dicat ulang lewat SEASONAL saat harinya berganti) */
+const nadaPot=S=>[S.mass,campur(S.mass,'#0a1420',0.38),S.mass,S.mid,S.hi,S.hi2];
 const potPaint=g=>{
   const S=SN();
-  const R=ramp('#7a3a2a');
+  const R=ramp('#9a4a34');
   contact(g,2,17,12,.8);
-  P(g,R.out,3,12,10,8);                                                      // garis luar pot
-  P(g,R.base,4,13,8,6);P(g,R.hi,4,13,8,2);                                   // badan + bibir kena cahaya
-  P(g,R.lo,10,15,2,4);P(g,'#2a1610',5,13,6,1);                               // sisi bayang + tanah
-  P(g,S.mid,7,7,2,6);                                                        // batang
-  P(g,S.hi,3,4,4,4);P(g,S.hi,9,3,4,4);P(g,S.mid,6,2,4,3);                    // daun
-  P(g,S.leaf,7,4,2,2);P(g,S.leaf,4,5,2,1);
-  P(g,S.mass,3,7,4,1);P(g,S.mass,9,6,4,1);                                   // bawah rumpun membayang
+  P(g,R.base,4,14,8,5);P(g,R.lo,9,14,3,5);P(g,R.hi,4,14,1,5);                // badan pot
+  P(g,R.base,3,12,10,2);P(g,R.hi,3,12,8,1);P(g,R.lo,11,13,2,1);              // bibir
+  P(g,R.lo,4,14,8,1);P(g,R.lo,5,19,6,1);                                     // bayang di bawah bibir
+  /* daun lebar melengkung keluar, bukan dua kotak di atas tangkai */
+  const N=nadaPot(S);
+  ['..45....4.....','.4455..455.44.','453.45455.4553','3...2454.4532.','..444243453...','.45532433.443.','4532.23332.453','3...12332...32','.....1231.....','......12......']
+    .forEach((b,y)=>{for(let x=0;x<b.length;x++)if(b[x]!=='.')P(g,N[+b[x]],x+1,y+2);});
   if(season===2){P(g,S.hi2,2,10,1,1);P(g,S.hi,12,11,1,1);}                   // gugur: sehelai daun luruh
   if(season===3){P(g,S.hi2,5,2,1,1);P(g,S.hi2,11,5,1,1);}                    // peralihan: pucuk basah baru
 };
-const potA=seasonal(furn({x:7, y:2, w:1,h:1},4,potPaint));
-const potB=seasonal(furn({x:1, y:7, w:1,h:1},4,potPaint));
-const potC=seasonal(furn({x:19,y:2, w:1,h:1},4,potPaint));
+const potA=seasonal(furn({x:7, y:2, w:1,h:1},4,potPaint,tepiPot));
+const potB=seasonal(furn({x:1, y:7, w:1,h:1},4,potPaint,tepiPot));
+const potC=seasonal(furn({x:19,y:2, w:1,h:1},4,potPaint,tepiPot));
 const bench=furn({x:8,y:16,w:2,h:1},6,(g,w,h)=>{
   contact(g,1,h-3,w-2);
   const R=ramp('#3d4657');
@@ -1729,7 +1814,7 @@ for(const zy of [8,10])for(let zx=2;zx<=7;zx++){
 }
 /* --- pengisi kamar kanan-atas (pelaporan) --- */
 const rackC=furn({x:23,y:4,w:1,h:1},4,g=>{rackPaint(g);});   // rak data (dinding kanan)
-const potRA=seasonal(furn({x:17,y:7,w:1,h:1},4,potPaint));             // tanaman sudut
+const potRA=seasonal(furn({x:17,y:7,w:1,h:1},4,potPaint,tepiPot));             // tanaman sudut
 /* --- pengisi kamar kanan-bawah (bengkel) --- */
 const shelfR=furn({x:23,y:10,w:1,h:1},8,(g,w,h)=>{           // rak besi suku cadang
   contact(g,1,h-3,14);
@@ -1932,11 +2017,14 @@ const meetTable=furn({x:18,y:5,w:3,h:1},4,(g,w,h)=>{
 FURN.push(meetTable);
 /* kursi rapat mengelilingi meja (sisi depan + dua ujung) */
 const chairPaint=(g,w,h,dir)=>{
-  P(g,'#454f5e',4,5,8,7);P(g,'#5a6675',4,5,8,1);P(g,'#39414f',5,6,6,5);   // dudukan
-  if(dir==='S'){P(g,'#2e3540',4,11,8,3);P(g,'#3a4250',4,11,8,1);}         // sandaran (sisi luar)
-  else if(dir==='W'){P(g,'#2e3540',3,4,3,8);P(g,'#3a4250',3,4,1,8);}
-  else if(dir==='E'){P(g,'#2e3540',10,4,3,8);P(g,'#3a4250',12,4,1,8);}
-  P(g,'#2a303c',7,h-3,2,2);P(g,'#3a4250',4,h-1,8,1);                       // tiang + kaki bintang
+  const R=ramp('#4d596b'), B=ramp('#3a4454');
+  contact(g,3,h-3,10,.7);
+  P(g,'#262c37',7,12,2,4);P(g,'#3a4250',4,h-3,8,1);P(g,'#262c37',4,h-2,2,1);P(g,'#262c37',10,h-2,2,1); // tiang + kaki
+  P(g,R.base,4,5,8,7);P(g,R.hi,4,5,8,2);P(g,R.lo,4,11,8,1);P(g,R.lo,11,7,1,4);   // dudukan berbantalan
+  P(g,campur(R.base,R.hi,0.45),5,8,4,1);
+  if(dir==='S'){P(g,B.base,3,9,10,6);P(g,B.hi,3,9,10,1);P(g,B.lo,3,13,10,2);P(g,'#2f8fa3',5,11,6,1);}   // sandaran + setrip
+  else{const x=dir==='W'?1:11;
+    P(g,B.base,x,1,4,11);P(g,B.hi,x,1,4,2);P(g,B.lo,x+3,3,1,9);P(g,B.lo,x,11,4,1);P(g,'#2f8fa3',x+1,4,1,6);}
 };
 FURN.push(
   furn({x:18,y:6,w:1,h:1},3,(g,w,h)=>chairPaint(g,w,h,'S')),
@@ -2125,14 +2213,7 @@ function buildBG2(){
     const px=tx*T,py=ty*T,r=rnd(tx,ty)%14;
     const alt=(tx+ty)&1;                                       // pelat lambung — timbul (bervolume)
     const Z=alt?DECKA:DECKB;
-    P(g,Z.base,px,py,T,T);
-    P(g,Z.hi,px,py,T,1);P(g,Z.hi,px,py,1,T);                   // highlight atas+kiri (terangkat)
-    P(g,Z.lo,px,py+T-1,T,1);P(g,Z.lo,px+T-1,py,1,T);           // bayang bawah+kanan (nat dalam)
-    P(g,'rgba(0,0,0,.16)',px+1,py+T-2,T-2,1);                  // ambient occlusion bawah
-    P(g,'rgba(120,140,165,.05)',px+1,py+1,T-2,1);              // sheen halus atas
-    P(g,'#3a4452',px+2,py+2,1,1);P(g,'#3a4452',px+T-3,py+2,1,1);   // rivet sudut
-    P(g,'#3a4452',px+2,py+T-3,1,1);P(g,'#3a4452',px+T-3,py+T-3,1,1);
-    if(r===3)P(g,'#313a48',px+4,py+7,8,1);                     // goresan pelat
+    pelat(g,px,py,Z,tx,ty);
     if(r===9)P(g,'rgba(76,201,224,.045)',px+3,py+3,T-6,T-6);   // panel berpendar sesekali
   }
   /* dinding — muka baja bila ada lantai di bawahnya, sisanya rongga */
@@ -2551,11 +2632,11 @@ const airT=furn({x:23,y:2,w:1,h:1},8,(g,w,h)=>{
   P(g,'#1b2029',4,10,8,4);                                     // ceruk keran
   P(g,'#2ee0ff',5,11,2,2);P(g,'#e07a5a',9,11,2,2);             // kran dingin/panas
 });
-const potHall=seasonal(furn({x:23,y:7,w:1,h:1},4,potPaint));
+const potHall=seasonal(furn({x:23,y:7,w:1,h:1},4,potPaint,tepiPot));
 FURN.push(airT,potHall);
 
 /* --- serambi lift: pot & peti kayu di sudut kanan pintu kabin --- */
-const potU=seasonal(furn({x:1,y:5,w:1,h:1},4,potPaint));
+const potU=seasonal(furn({x:1,y:5,w:1,h:1},4,potPaint,tepiPot));
 const petiU=furn({x:5,y:2,w:1,h:1},6,(g,w,h)=>{
   contact(g,1,h-3,14,.9);
   const R=ramp('#5a4632');
@@ -2679,9 +2760,14 @@ for(let x=12;x<=19;x++){                                  // cabang kanan → ti
    sudut luar dan mengisi sudut dalam supaya tikungannya melandai; dibuang
    karena bukan itu yang dikehendaki — siku petak demi petak memang bagian
    dari bahasa rupa permainan ini. */
+const RUMPUT=petaHamparan(11,0.40,0.60);
+const nadaRumput=S=>[campur(S.grassA,S.mass,0.30),S.grassA,campur(S.grassB,S.hi2,0.20)];
+let RIMBA={id:'',c:null};                                  // rimba terpanggang, per musim
 function buildBG3(){
   const g=bg3c, SS=SN();                                  // SS = palet musim aktif
+  const NR=nadaRumput(SS), warnaRumput=(x,y)=>NR[RUMPUT[y*W+x]];
   P(g,SS.floor,0,0,W,H);                                  // dasar rumput gelap
+  hamparan(g,RUMPUT,NR,T,2*T,W-2*T,(ROWS-3)*T);           // lapangan sekali cat, tanpa kisi petak
   /* tanah & sawah (baris 0-1 = fasad, digambar terpisah setelah ini) */
   for(let ty=2;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     const px=tx*T,py=ty*T,r=rnd(tx,ty)%16,cell=MAP3[ty][tx];
@@ -2750,39 +2836,40 @@ function buildBG3(){
       // Kontrasnya sengaja DITAHAN tetap rendah: begitu batunya menonjol, ia
       // langsung terbaca sebagai penghalang, bukan pijakan.
       const sn=rnd(tx+7,ty+2)%16;
-      const stone=(sx,sy)=>{P(g,'#664f35',sx,sy+3,6,1);              // seam tanah bawah (tertanam)
-        P(g,'#9a938a',sx,sy,6,3);                                     // permukaan datar
-        P(g,'#a69d92',sx+1,sy,4,1);                                   // sorot atas tipis
-        P(g,'#837c74',sx,sy+2,6,1);P(g,'#8d867e',sx+5,sy,1,3);};      // sisi bawah/kanan datar
-      if(sn<9){stone(px+4+(sn%3),py+5);                               // pijakan utama (di tengah lajur)
-        if(sn<4)stone(px+7+(sn%2),py+10);}                            // pijakan ke-2
+      const stone=(sx,sy)=>{
+        P(g,'#5f482e',sx,sy+1,8,3);P(g,'#5f482e',sx+1,sy,6,5);        // tanah merapat di sekelilingnya
+        P(g,'#8f887e',sx+1,sy+1,6,2);P(g,'#8f887e',sx+2,sy,4,4);      // badan bersudut tumpul
+        P(g,'#a8a094',sx+2,sy,3,1);P(g,'#a8a094',sx+1,sy+1,2,1);      // punggung kiri-atas
+        P(g,'#787167',sx+3,sy+3,3,1);P(g,'#787167',sx+6,sy+2,1,1);};  // sisi membayang
+      if(sn<9){stone(px+3+(sn%3),py+4);                               // pijakan utama (di tengah lajur)
+        if(sn<4)stone(px+5+(sn%2),py+9);}                            // pijakan ke-2
       /* tepi jalan BERGERIGI: rumput menjorok masuk di sisi yang berbatasan rumput */
-      const gc=((tx+ty)&1)?SS.grassA:SS.grassB;
-      const nz=(a,b)=>{let h=(a*374761393+b*668265263)>>>0;           // hash: acak, TIDAK periodik
-        h=Math.imul(h^(h>>>13),1274126177)>>>0; return ((h^(h>>>16))>>>0)%3;};
-      if(!OUT_PATH.has((tx-1)+','+ty))for(let j=0;j<T;j++){const n=nz(tx,py+j);
-        if(n)P(g,gc,px,py+j,n,1);}
-      if(!OUT_PATH.has((tx+1)+','+ty))for(let j=0;j<T;j++){const n=nz(tx+9,py+j);
-        if(n)P(g,gc,px+T-n,py+j,n,1);}
-      if(!OUT_PATH.has(tx+','+(ty-1)))for(let i=0;i<T;i++){const n=nz(px+i,ty+3);
-        if(n)P(g,gc,px+i,py,1,n);}
-      if(!OUT_PATH.has(tx+','+(ty+1)))for(let i=0;i<T;i++){const n=nz(px+i,ty+7);
-        if(n)P(g,gc,px+i,py+T-n,1,n);}
+      /* lebar juluran dipegang per 3 piksel: rumpun, bukan gergaji acak */
+      const nz=(a,b)=>[1,2,1,3,2][Math.floor(_acak(Math.floor(a/3),b,9)*5)];
+      const helai=(x,y)=>P(g,warnaRumput(x,y),x,y);
+      if(!OUT_PATH.has((tx-1)+','+ty))for(let j=0;j<T;j++){const n=nz(py+j,tx);
+        for(let i=0;i<n;i++)helai(px+i,py+j);}
+      if(!OUT_PATH.has((tx+1)+','+ty))for(let j=0;j<T;j++){const n=nz(py+j,tx+99);
+        for(let i=0;i<n;i++)helai(px+T-1-i,py+j);}
+      if(!OUT_PATH.has(tx+','+(ty-1)))for(let i=0;i<T;i++){const n=nz(px+i,ty+200);
+        for(let j=0;j<n;j++)helai(px+i,py+j);
+        P(g,'#4f391f',px+i,py+n);}                                    // rumput menaungi bibir jalan
+      if(!OUT_PATH.has(tx+','+(ty+1)))for(let i=0;i<T;i++){const n=nz(px+i,ty+300);
+        for(let j=0;j<n;j++)helai(px+i,py+T-1-j);
+        P(g,campur(NR[1],SS.hi2,0.22),px+i,py+T-n);}                  // ujung helai kena cahaya
     }else{
-      const a=(tx+ty)&1;
-      P(g,a?SS.grassA:SS.grassB,px,py,T,T);                            // rumput (ikut musim)
-      /* helai rumput: pangkal gelap, ujung tersorot — arah cahayanya sama
-         dengan seluruh permainan, supaya hamparan tidak terbaca sebagai
-         bidang warna rata. Sebarannya dijaga JARANG (1 dari 6 petak, satu helai
-         saja): separuh petak dulu membuat lapangan terlihat berbintik. */
-      const gr=((tx*2654435761)^(ty*40503))>>>0;
-      if(gr%6===0){
-        const bx2=px+3+(gr%10), by2=py+5+((gr>>>4)%8);
-        P(g,SS.mass,bx2,by2,1,3);P(g,SS.dots[2],bx2,by2-1,1,1);
+      /* rumpun rumput: lima helai pendek, sama ukurannya di seluruh lapangan */
+      const gr=_acak(tx,ty,21), bx=px+2+Math.floor(_acak(tx,ty,22)*9), by=py+4+Math.floor(_acak(tx,ty,23)*8);
+      if(gr<0.30){
+        P(g,NR[0],bx,by+3,6,1);
+        P(g,SS.mid,bx,by+1,1,2);P(g,SS.mid,bx+2,by,1,3);P(g,SS.mid,bx+4,by+1,1,2);
+        P(g,SS.hi2,bx+2,by-1,1,1);P(g,SS.hi,bx+1,by+2,1,1);P(g,SS.hi,bx+3,by+1,1,2);P(g,SS.hi2,bx+5,by,1,1);
+      }else if(gr>0.93&&season!==3){                                   // bunga padang, bertiga
+        const bw=gr>0.965?'#efe9d2':'#e8c552';
+        for(const [ox,oy] of [[0,0],[4,2],[1,5]]){
+          P(g,SS.mid,bx+ox,by+oy+1,1,2);P(g,bw,bx+ox-1,by+oy,3,1);P(g,bw,bx+ox,by+oy-1,1,1);
+          P(g,'#c98a2e',bx+ox,by+oy,1,1);}
       }
-      if(r===0)P(g,SS.dots[2],px+4,py+7,3,2);
-      if(r===5)P(g,SS.mass,px+9,py+3,2,3);
-      if(r===9)P(g,SS.dots[3],px+2,py+10,2,1);                         // rumpun cerah
       // dekor tepi jalur: batu kecil acak + jamur mungil (hanya petak bersebelahan jalan)
       if(OUT_PATH.has((tx-1)+','+ty)||OUT_PATH.has((tx+1)+','+ty)||
          OUT_PATH.has(tx+','+(ty-1))||OUT_PATH.has(tx+','+(ty+1))){
@@ -2856,14 +2943,20 @@ function buildBG3(){
   /* --- tepi HUTAN HUJAN di sepanjang atas (backdrop berlapis) --- */
   (function(){
     const J=SS.jungle;
-    P(g,J[0],0,0,W,26);                                               // massa hutan gelap (tinggi)
-    for(let x=-3;x<W;x+=9){const hh=14+((x*13+7)%10);P(g,J[1],x,0,7,hh);}         // lapis belakang
-    for(let x=-2;x<W;x+=7){const hh=11+((x*17+5)%9);
-      P(g,J[2],x,0,5,hh);P(g,J[3],x+1,2,3,Math.max(1,hh-5));}                     // lapis tengah
-    for(let x=2;x<W;x+=13){const hh=8+((x*7)%6);
-      P(g,J[4],x,1,3,hh);P(g,J[5],x+1,1,1,Math.max(1,hh-3));}                     // pucuk tersorot
-    for(let x=10;x<W;x+=46)P(g,J[1],x,20,1,8);                        // sulur menggantung
-    P(g,J[0],0,24,W,3);                                               // bayang dasar hutan
+    /* Tiga baris gumpal, dari jauh-gelap ke dekat-terang. Dipanggang sekali
+       per musim: buildBG3 dipanggil tiap ~6 menit, rimbanya tidak berubah. */
+    if(RIMBA.id!==SS.id){
+      const gp=[];
+      for(const [y,r,jr,k,b] of [[5,11,13,-0.42,1],[12,10,12,-0.16,2],[18,8,11,0.02,3]])
+        for(let i=0,x=-4;x<W+8;i++,x+=jr)
+          gp.push({x:x+(_acak(i,b,31)-.5)*6,y:y+(_acak(i,b,32)-.5)*5,r:r*(0.85+0.35*_acak(i,b,33)),k,s:i*3+b});
+      RIMBA={id:SS.id,c:gumpalDaun(W,30,gp,J,0.25)};
+    }
+    P(g,J[0],0,0,W,30);
+    for(let x=6;x<W;x+=17){const o=Math.floor(_acak(x,1,34)*8);        // batang di sela rimba
+      P(g,campur(J[0],'#4a3222',0.55),x+o,20,3,11);P(g,campur(J[0],'#7a5636',0.55),x+o,20,1,11);}
+    g.drawImage(RIMBA.c,0,0);
+    P(g,'rgba(6,14,10,.40)',0,30,W,2);P(g,'rgba(6,14,10,.20)',T,32,W-2*T,3);  // bayang dasar hutan
   })();
   /* --- GEDUNG markas modern: berdiri di lapangan (± kolom 8-16) --- */
   (function(){
@@ -2871,15 +2964,23 @@ function buildBG3(){
     P(g,'rgba(0,0,0,.32)',bx+4,31,bw-2,3);                            // bayang rapat di kaki gedung
     P(g,'rgba(0,0,0,.15)',bx+1,34,bw+4,3);                            // lalu melunak ke tanah
     const B=ramp('#5c6470');
-    P(g,B.base,bx,4,bw,28);P(g,B.hi,bx,4,bw,2);                      // badan beton
-    P(g,B.lo,bx,29,bw,3);                                            // kaki gedung meredup
+    P(g,B.base,bx,4,bw,28);                                          // badan beton
+    P(g,campur(B.base,B.hi,0.35),bx,7,bw,9);                         // atas menangkap langit
+    P(g,campur(B.base,B.lo,0.35),bx,25,bw,4);P(g,B.lo,bx,29,bw,3);   // pangkal meredup bertahap
+    for(let x=bx+15;x<right;x+=14){P(g,campur(B.base,B.lo,0.45),x,7,1,22);P(g,campur(B.base,B.hi,0.55),x+1,7,1,22);} // nat panel
+    P(g,campur(B.base,B.lo,0.45),bx,17,bw,1);P(g,campur(B.base,B.hi,0.5),bx,18,bw,1);
     P(g,'#474e58',right,5,4,27);P(g,'#3a404a',right,5,4,1);          // sisi kanan (kesan 3D)
     P(g,'#2f353d',right+3,6,1,26);                                   // tepi terjauh
-    P(g,'#3c424b',bx-2,0,bw+6,5);P(g,'#4c545e',bx-2,0,bw+6,2);P(g,'#2b3038',bx-2,5,bw+6,1); // parapet atap
-    const winCol=(x)=>{P(g,'#2b4a63',x,8,10,9);P(g,'#3f6f92',x,8,10,3);P(g,'#8fc0da',x+1,9,3,1);   // pane atas
-      P(g,'#2b4a63',x,19,10,9);P(g,'#3f6f92',x,19,10,3);P(g,'#8fc0da',x+1,20,3,1);                 // pane bawah
-      P(g,'#454c56',x-2,4,2,28);};                                                                  // mullion
-    [bx+4,bx+18,right-28,right-14].forEach(winCol);                  // 2 jendela kiri, 2 kanan
+    P(g,'#3c424b',bx-2,0,bw+6,5);P(g,'#6a737f',bx-2,0,bw+6,1);P(g,'#525a65',bx-2,1,bw+6,2);
+    P(g,'#2b3038',bx-2,5,bw+6,1);P(g,'rgba(12,16,26,.30)',bx,6,bw,2); // parapet + bayangnya di dinding
+    const kaca=(x,y)=>{
+      P(g,'#2a303a',x-1,y-1,13,10);                                  // kusen
+      for(let j=0;j<8;j++)P(g,['#6fa9c9','#5f9abd','#4f89ae','#43799d','#3a6b8d','#335f7f','#2d5471','#284a65'][j],x,y+j,11,1);
+      for(let j=0;j<8;j++){P(g,'rgba(214,238,250,.42)',x+7-j+(j>6?1:0),y+j,j>6?1:2,1);  // pantulan miring
+        if(j<6)P(g,'rgba(214,238,250,.22)',x+10-j,y+j,1,1);}
+      P(g,'#2a303a',x+5,y,1,8);                                      // palang tengah
+      P(g,'#8a929c',x-2,y+8,15,1);P(g,'rgba(12,16,26,.30)',x-1,y+9,13,1);};  // ambang + bayang
+    [bx+3,bx+18,right-29,right-14].forEach(x=>{kaca(x,8);kaca(x,20);});
     const dx=11*T, dw=3*T, dm=dx+Math.floor(dw/2);                    // pintu kaca modern tengah
     P(g,'#3a414b',dx-2,4,dw+4,28);P(g,'#23272e',dx,10,dw,22);        // portal + kaca abu gelap
     P(g,'rgba(88,98,110,0.30)',dx+2,12,dw-4,18);                     // pantulan kaca abu transparan (bukan lampu terang)
@@ -2990,50 +3091,57 @@ const scarecrow=furn({x:11,y:13,w:1,h:1},14,(g,w,h)=>{
 });
 FURN.push(scarecrow);
 /* pepohonan mengisi lapangan (furnitur, urut kedalaman) — kanopi menyesuaikan ukuran kanvas */
+const nadaDaun=S=>[campur(S.mass,'#0a1420',0.38),S.mass,S.mid,S.hi,S.hi2,S.dots[3]];
 const treePaint=(seed,opt)=>(g,w,h)=>{
   const S=SN(), o=opt||{};                                           // palet ikut musim
-  const th=o.trunk||14;                                              // tinggi batang (anakan lebih pendek)
-  const cx=w>>1, ch=h-th;
-  /* BATANG bervariasi: lebar beda, sedikit miring, berakar mencuat */
-  const tw=Math.max(2,(w>>3)+((seed>>1)%3)-1);
-  const lean=(((seed%5)-2)*0.22);                                    // pangkal bergeser, puncak tetap di kanopi
-  P(g,'rgba(0,0,0,.16)',cx-(w>>2),h-3,w>>1,3);                       // bayang akar
-  for(let j=0;j<th;j++){const off=Math.round(lean*j), yy=h-th+j;
-    P(g,'#5a3f28',cx-(tw>>1)+off,yy,tw,1);
-    P(g,'#6e4f34',cx-(tw>>1)+off,yy,Math.max(1,tw>>1),1);}
-  const bo=Math.round(lean*(th-1));                                  // akar mencuat di pangkal
-  P(g,'#5a3f28',cx-(tw>>1)+bo-2,h-2,2,2);P(g,'#5a3f28',cx+(tw>>1)+bo,h-2,2,2);
-  P(g,'#4a3320',cx-(tw>>1)+bo-2,h-1,tw+4,1);
-  /* KANOPI: radius berubah menurut sudut, fase diambil dari seed → tiap pohon
-     bersiluet membulat tak beraturan dan berbeda satu sama lain (dulu tumpukan persegi) */
-  const kx=(w-1)/2, ky=ch/2, phs=seed*1.7;
-  const wob=a=>{const v=1+0.15*Math.sin(a*3+phs)+0.09*Math.sin(a*5-phs*0.7)+0.06*Math.sin(a*7+phs*1.3);
-    return v>1?1+(v-1)*0.15:v;};   // tonjolan keluar ditekan (agar tak terpotong tepi kanvas),
-                                   // cekungan ke dalam dibiarkan penuh supaya bentuknya tetap organik
-  const rel=(x,y,ox,oy)=>{const dx=(x-kx-ox)/(w/2), dy=(y-ky-oy)/(ch/2);
-    return Math.hypot(dx,dy)/wob(Math.atan2(dy,dx));};
-  const fill=(lim,col,ox,oy,j0)=>{for(let j=j0||0;j<ch;j++){
-    let l=-1,r=-1;
-    for(let i=0;i<w;i++)if(rel(i,j,ox,oy)<=lim){if(l<0)l=i;r=i;}
-    if(l>=0)P(g,col,l,j,r-l+1,1);}};
-  fill(1.00,S.mass,0,0);                                             // massa daun gelap
-  fill(0.86,S.mid,-1,-1);                                            // isi
-  fill(0.58,S.hi,-2,-3);                                             // sisi kena cahaya (kiri-atas)
-  fill(0.28,S.hi2,-3,-4);                                            // sorot puncak
-  fill(0.86,S.mass,-1,-1,Math.floor(ch*0.74));                       // bawah kanopi membayang
-  const cols=S.dots;
-  for(let k=0;k<(w>>1);k++){                                         // tekstur daun, tetap di dalam siluet
-    const rx=2+((k*97+seed*13)%(w-4)), ry=2+((k*53+seed*7)%(ch-3));
-    if(rel(rx,ry,0,0)>0.90)continue;
-    P(g,cols[(k+seed)%4],rx,ry,2,2);}
+  const th=o.trunk||14, ch=h-th;                                     // tinggi batang · tinggi tajuk
+  const ac=n=>_acak(seed,n,77), cx=w>>1;
+  /* BATANG: masuk ke dalam tajuk (bukan berhenti di tepinya, yang dulu membuat
+     tajuk tampak melayang), sedikit melengkung, dan mekar menjadi akar. */
+  const tw=o.trunk<14?2:w>40?6:4, lg=((seed%5)-2)*(o.trunk<14?0.5:1);
+  const K={hi:'#8f6a46',b:'#6a4a30',lo:'#4a3222',out:'#33221a'};
+  P(g,'rgba(0,0,0,.18)',cx-(w>>2)-1,h-3,(w>>1)+2,3);                 // bayang akar
+  const mula=ch-Math.round(ch*0.30), pj=h-1-mula;
+  for(let j=0;j<=pj;j++){
+    const t=j/pj, off=Math.round(lg*(1-t)*(1-t)*1.6);
+    const mekar=t>0.82?Math.round((t-0.82)*(tw>4?16:11)):0;          // pangkal melebar
+    const l=cx-(tw>>1)+off-mekar, lb=tw+mekar*2;
+    P(g,K.b,l,mula+j,lb,1);
+    P(g,K.hi,l,mula+j,Math.max(1,(tw>>2)+(mekar>1?1:0)),1);          // sisi kena cahaya
+    P(g,K.lo,l+lb-Math.max(1,(tw>>1)-1),mula+j,Math.max(1,(tw>>1)-1),1);
+  }
+  if(tw>2)for(let k=0;k<(tw>4?3:2);k++)                              // alur kulit kayu
+    P(g,K.lo,cx-(tw>>1)+1+(k%2),ch+2+k*4,1,2);
+  P(g,K.lo,cx-(tw>>1)-1,ch-1,tw+3,2);P(g,K.out,cx-(tw>>1)-1,ch-2,tw+3,1);   // tajuk menaungi batang
+  /* TAJUK: gumpal pinggir melingkar, lalu isi. Jumlah & sudutnya dari benih,
+     jadi tiap pohon berbeda bentuk tanpa menyimpan satu pun gambar. */
+  const gp=[], rx=w/2, ry=ch/2, nk=w>40?8:w>20?6:4;
+  const rr=w>40?rx*0.42:w>20?rx*0.46:rx*0.56;
+  for(let i=0;i<nk;i++){
+    const a=(i+ac(i)*0.55)/nk*6.283+seed, r=rr*(0.86+0.24*ac(i+20));
+    gp.push({x:rx+Math.cos(a)*(rx-r-0.5),y:ry+Math.sin(a)*(ry-r*0.86-0.5),r,s:seed+i});
+  }
+  gp.push({x:rx,y:ry*0.98,r:rx*0.56,s:seed+31});                     // inti: menutup lubang
+  if(w>20)gp.push({x:rx*0.74,y:ry*0.72,r:rr*0.92,k:0.12,s:seed+41},  // bahu tersorot
+                  {x:rx*1.24,y:ry*1.12,r:rr*0.86,k:-0.04,s:seed+43});
+  if(w<=20){gp.length=0;                                             // anakan: tiga gumpal bertumpuk
+    gp.push({x:7+ac(1)*2,y:6.5,r:5.6,s:seed},{x:5.8,y:12.5,r:5.4,s:seed+1},{x:10,y:14,r:5.6,s:seed+2});}
+  const daun=gumpalDaun(w,ch,gp.map(q=>({...q,k:(q.k||0)-0.13})),nadaDaun(S),0.95);
+  g.drawImage(daun,0,0);
   /* MANGGA berbuah saat kemarau & musim panen (di luar itu hanya berdaun) */
   if(o.mangga&&(season===1||season===2)){
-    for(let k=0;k<6;k++){
-      const rx=3+((k*61+seed*29)%(w-6)), ry=4+((k*41+seed*17)%(ch-7));
-      if(rel(rx,ry,0,0)>0.78)continue;
-      P(g,'#2f5a1e',rx+1,ry-1,1,1);                                  // tangkai
-      P(g,'#b4791f',rx,ry,3,4);P(g,'#dda63a',rx,ry,2,3);            // buah
-      P(g,'#f0cf72',rx,ry,1,1);P(g,'#8a5a16',rx+2,ry+3,1,1);}       // kilau + ujung
+    const isi=daun.getContext('2d').getImageData(0,0,w,ch).data;
+    const buah=[];                                                   // tersebar, tak pernah berdempet
+    for(let k=0;k<60&&buah.length<6;k++){
+      const x=5+Math.floor(ac(100+k)*(w-11)), y=8+Math.floor(ac(200+k)*(ch-15));
+      if(isi[((y+4)*w+x+3)*4+3]<200||isi[(y*w+x-1)*4+3]<200)continue;
+      if(buah.some(b=>Math.hypot(b[0]-x,b[1]-y)<7))continue;
+      buah.push([x,y]);
+      const M=S.id==='GUGUR'?['#7d9a35','#b7c24e','#e6e59a','#4d6522']   // di tajuk jingga buahnya hijau
+                            :['#d8922c','#f0b944','#fbe6a0','#8f5a16'];
+      P(g,S.mass,x+1,y-2,1,2);P(g,S.mass,x+1,y+4,3,1);P(g,S.mass,x+3,y+2,1,2);  // tangkai + bayang di daun
+      P(g,M[0],x,y,3,3);P(g,M[1],x,y,2,2);P(g,M[2],x,y,1,1);
+      P(g,M[0],x+1,y+3,1,1);P(g,M[3],x+2,y+2,1,1);}
   }
 };
 const TREEF=[];
@@ -3042,14 +3150,13 @@ OUT_TREES.forEach(t=>{                    // besar: 3 petak · biasa: 2 petak ·
             :t.big?{x:t.x-1,y:t.y,w:3,h:1}:{x:t.x,y:t.y,w:2,h:1};
   const oy=t.sap?14:t.big?42:28;
   const opt={trunk:t.sap?8:14, mangga:!!t.mangga};
-  const f=furn(rect,oy,treePaint(t.s,opt));
+  const f=furn(rect,oy,treePaint(t.s,opt),tepiPohon);
   FURN.push(f);TREEF.push({f,s:t.s,opt});
 });
 function repaintTrees(){                                             // gambar ulang kanopi saat musim berganti
   for(const T of TREEF){const c=T.f.canvas,g=c.getContext('2d');
     g.clearRect(0,0,c.width,c.height);treePaint(T.s,T.opt)(g,c.width,c.height);
-    outlineSilhouette(g,c.width,c.height);
-    kilau(g,c.width,c.height,T.f.rona);}     /* sama: tanpa ini rim gugur tiap musim */
+    poles(g,c,T.f.tepi,T.f.rona);}
 }
 /* --- F: goyangan angin. Pohon dipanggang ke kanvas (statis), jadi kilau daun
        digambar per-frame di atasnya supaya kanopi terasa bergerak. --- */
@@ -3069,17 +3176,16 @@ function drawTreeShimmer(g,t){
 }
 /* lentera jalan — menyala saat gelap (glow di anims) */
 const lanternPaint=(g,w,h)=>{
-  contact(g,4,h-3,8,.8);
-  const R=ramp('#2a2f38');
-  P(g,R.out,5,5,5,h-5);
-  P(g,R.base,6,6,3,h-7);P(g,R.hi,6,6,1,h-7);P(g,R.lo,8,8,1,h-9);     // tiang
-  P(g,R.base,4,4,7,1);P(g,R.hi,4,4,7,1);                             // lengan gantung
-  P(g,'#1a1d24',4,5,7,1);                                            // bayang di bawah lengan
-  const K=ramp('#4a4a3a');
-  P(g,K.out,2,-1,8,7);
-  P(g,K.base,3,0,6,5);P(g,K.hi,3,0,6,1);P(g,K.lo,8,1,1,4);           // rangka lampu
-  P(g,'#151a10',2,0,8,1);                                            // atap lampu
-  P(g,'#26261c',4,1,4,3);P(g,'#34342a',4,1,4,1);                     // kaca (padam siang)
+  contact(g,2,h-3,11,.8);
+  const R=ramp('#3a424f');
+  P(g,R.base,6,8,3,h-11);P(g,R.hi,6,8,1,h-11);P(g,R.lo,8,8,1,h-11);  // tiang
+  P(g,R.base,5,14,5,1);P(g,R.hi,5,14,2,1);                           // cincin tiang
+  P(g,R.base,5,h-6,5,2);P(g,R.hi,5,h-6,2,2);                         // alas bertingkat
+  P(g,R.base,4,h-4,7,3);P(g,R.hi,4,h-4,7,1);P(g,R.lo,4,h-2,7,1);
+  P(g,R.base,4,7,7,1);P(g,R.hi,4,7,3,1);                             // dudukan lampu
+  P(g,'#e9c878',5,2,5,5);P(g,'#fbeab2',5,2,2,4);P(g,'#c8953f',9,3,1,4); // kaca
+  P(g,R.lo,4,2,1,5);P(g,R.lo,10,2,1,5);P(g,R.lo,7,2,1,5);            // rangka kaca
+  P(g,R.base,3,1,9,1);P(g,R.hi,4,0,5,1);P(g,R.base,9,0,2,1);         // tudung
 };
 /* Lampu jalan HARUS bersisian dengan jalur, tidak di atasnya. Kelokan jalan
    sempat menaruh (13,13) tepat di tengah jalan dan membuat (13,9) terlantar. */
@@ -3355,65 +3461,49 @@ function drawPick(g,t){
 /* --- sprite tanaman gaya "farm-sim" (outline selektif + shading 4-tingkat) --- */
 const GO='#1f3d1a',GD='#357a2c',GM='#4fa03c',GL='#79c94f',GH='#a6e46a';
 function pShadow(g,ax,ay,w){P(g,'rgba(30,18,8,.28)',ax-(w>>1),ay,w,2);P(g,'rgba(30,18,8,.16)',ax-(w>>1)-1,ay+1,w+2,1);}
-function cropCauli(g,ax,ay,sway,gr){                               // kembang kol: rosette daun + curd krem
-  pShadow(g,ax,ay,11);
-  const lw=2+Math.round(gr*4);
-  P(g,GO,ax-lw-1,ay-2,2*lw+3,3);
-  P(g,GD,ax-lw,ay-6,2*lw+1,5);
-  P(g,GM,ax-lw+1,ay-7,2*lw-1,3);
-  P(g,GL,ax-lw+1,ay-8,2,2);P(g,GL,ax+lw-2,ay-8,2,2);
-  P(g,GO,ax-lw-1,ay-5,1,4);P(g,GO,ax+lw+1,ay-5,1,4);
-  if(gr>0.55){const cw=Math.round((gr-0.4)*10);
-    P(g,'#c9cdaa',ax-(cw>>1)-1,ay-8,cw+2,5);
-    P(g,'#eaeed2',ax-(cw>>1)+sway,ay-10,cw,4);
-    P(g,'#fbfde9',ax-(cw>>1)+1+sway,ay-10,2,1);
-    P(g,'#d3d8b4',ax+(cw>>1)-2+sway,ay-7,1,1);}
+/* Tanaman digambar tangan sebagai kisi huruf, empat tahap: kecambah, muda,
+   berbuah mentah, matang. Dulu tubuhnya persegi yang membesar piksel demi
+   piksel — tomat selalu terbaca sebagai kotak hijau. Tahap matang sengaja
+   baru muncul pada 0,9: ambang yang sama dengan bintang panen, jadi tanaman
+   yang TAMPAK matang memang sudah bisa dipetik. */
+const TANAM_W={o:GO,d:GD,m:GM,l:GL,h:GH,k:'#6b4a2e',K:'#9a7550',
+  w:'#d3d8b4',W:'#f4f6df',c:'#aeb48e',
+  r:'#8e1d18',R:'#d23c30',P:'#ff9a78', u:'#4c8a3a',U:'#8fc65a',
+  g:'#c08a26',G:'#eec64a',Y:'#fbeb96', b:'#d9c26a',
+  a:'#8a3f14',A:'#d97a28',B:'#f39c3c',C:'#ffcb78',
+  i:'#3450a8',I:'#5f86e0',J:'#a5c0fb',y:'#f6d64e'};
+const KECAMBAH=['..l.l..','.lhmhl.','..dmd..','...d...'];
+const TANAM=[
+  {n:'kol',muda:['....l...l....','..lhm.l.mhl..','.lmmdmhmdmml.','.dmdmmlmmdmd.','..oddmmmddo..','....ooooo....'],
+   buah:['.....www.....','...lwWWwcl...','.lhmwwwccmhl.','lmmlmmccmlmml','dmdmmlmlmmdmd','.oddmmmmmddo.','...ooooooo...'],
+   matang:['.....WWWW......','...wWWWwWWw....','..wWWwWWWwWWc..','.lwWWWWwWWwwcl.','lhmwWwWWwwwcmhl','lmmlwwwwcccmlml','dmmhmlmmmlmhmmd','odmmmmlmlmmmmdo','.oddmmmmmmmddo.','...oooooooo....']},
+  {n:'tomat',muda:['.....K...','..l..k...','.lhl.kl..','..mdmkhl.','.lmmmmmd.','lhmldmlm.','.dmmmmdo.','..oddoo..'],
+   buah:['......K....','..lh..kl...','.lhmmlkhl..','lmmdmmkmml.','.dmuUmmdmh.','.lmUumlmml.','lhmmmmuUmd.','dmmlmdUumo.','.dmuUmmmdo.','.odUumlmo..','..ooddoo...'],
+   matang:['......K....','..lh..kl...','.lhmmlkhl..','lmmRRmkmml.','.dRPRrmdmh.','.lRRrrRRml.','lhmrrRPRrd.','dmRRmdRrro.','.RPRrmmmdo.','.oRrrmlmo..','..ooddoo...']},
+  {n:'jagung',muda:['....l....','.l..h..l.','..l.m.l..','l..lmh..l','.mldm.lm.','..dmmmd..','...odo...'],
+   buah:['.....b.....','....b.b....','.....b.....','.ll..m..ll.','l..l.mhl..l','....lml....','.lhl.muU...','l..mlmuUhl.','....dmu...l','.lmldmlm...','l..ddmd.m..','....odo....'],
+   matang:['.....b.....','...b.b.b...','....bbb....','.ll..m..ll.','l..l.mhl..l','....lmYG...','.lhl.mGGg..','l.YGmmYGghl','..GGgmGg..l','.lmGdmlm...','l..ddmd.m..','....odo....']},
+  {n:'labu',muda:['...l.....l...','..lhm...mhl..','.lmmdl.lmmdl.','..dm.mhm.md..','.lmddmmmddml.','..oo.ooo.oo..'],
+   buah:['.....kl......','..lh.uU.hl...','.lmmuUUumml..','lmmduUuUudmml','.dmuuUuuUumd.','..oduuuuudo..','...ooooooo...'],
+   matang:['......Kml......','.lh..kK..hl....','lmmaABAABAammhl','.maBCBABBABAmm.','lmABCBABBABAaml','.dABBBABBABAad.','.oAABAAABAAaao.','..aaAAaAAaaao..','...ooooooooo...']},
+  {n:'jazz',muda:['....i....','..l.m.l..','.lh.m.hl.','..mlmlm..','...dmd...','....o....'],
+   buah:['...i...i...','...m.i.m...','.l.m.m.m.l.','.hl.mmm.lh.','..mmlmlmm..','...dmmmd...','....ooo....'],
+   matang:['..I....J...','.IyJ..IyI..','..I.J..I...','..mIyJ.m...','..m.I..m...','.l.mm.m..l.','.hl.mmm.lh.','..mmlmlmm..','...dmmmd...','....ooo....']},
+];
+function tanamSprite(baris){
+  const w=Math.max(...baris.map(b=>b.length)),c=document.createElement('canvas');
+  c.width=w;c.height=baris.length;const g=c.getContext('2d');
+  baris.forEach((b,y)=>{for(let x=0;x<b.length;x++)if(TANAM_W[b[x]])P(g,TANAM_W[b[x]],x,y);});
+  return c;
 }
-function cropTomato(g,ax,ay,sway,gr){                              // tomat: berpancang + buah merah bertahap
-  pShadow(g,ax,ay,11);
-  const sh=Math.round(4+gr*10);
-  P(g,'#6b4a2e',ax+4,ay-sh,1,sh);P(g,'#8d6a44',ax+4,ay-sh,1,1);
-  const bh=Math.round(3+gr*7);
-  P(g,GO,ax-5,ay-3,11,3);
-  P(g,GD,ax-5,ay-3-bh,11,bh+1);
-  P(g,GM,ax-4+sway,ay-4-bh,9,bh);
-  P(g,GL,ax-3+sway,ay-4-bh,2,1);P(g,GH,ax+2+sway,ay-3-bh,1,1);
-  if(gr>0.6){const fr=(fx,fy)=>{P(g,'#5a1410',fx-1,fy-1,4,4);P(g,'#b0271d',fx-1,fy-1,3,3);P(g,'#e0453a',fx,fy,2,2);P(g,'#ff9070',fx,fy,1,1);};
-    fr(ax-3,ay-4);fr(ax+1,ay-7);}
+const TANAM_SPR=TANAM.map(k=>[KECAMBAH,k.muda,k.buah,k.matang].map(tanamSprite));
+function gambarTanam(g,kind,ax,ay,sway,gr){
+  const s=TANAM_SPR[kind][gr<0.25?0:gr<0.6?1:gr<0.9?2:3], x=ax-(s.width>>1), y=ay+1-s.height;
+  pShadow(g,ax+1,ay,Math.max(5,s.width-2));
+  const pk=Math.floor(s.height*0.45);                              // hanya pucuk yang bergoyang
+  g.drawImage(s,0,0,s.width,pk,x+(gr>0.25?sway:0),y,s.width,pk);
+  g.drawImage(s,0,pk,s.width,s.height-pk,x,y+pk,s.width,s.height-pk);
 }
-function cropCorn(g,ax,ay,sway,gr){                               // jagung: batang tinggi, daun pita, tongkol, malai
-  pShadow(g,ax,ay,9);
-  const H=Math.round(6+gr*11);
-  P(g,'#357a2c',ax,ay-H,2,H);P(g,'#4fa03c',ax,ay-H,1,H);
-  for(let i=0;i<3;i++){const ly=ay-4-i*4,dir=i&1?1:-1;
-    P(g,GD,ax+(dir>0?2:-1),ly,1,1);P(g,GM,ax+dir*2,ly-1,1,1);P(g,GL,ax+dir*3+(i===2?sway:0),ly-1,1,1);}
-  if(gr>0.6){P(g,'#c9a03a',ax+1,ay-Math.round(8+gr*4),2,5);
-    P(g,'#e8c94a',ax+1,ay-Math.round(9+gr*4),2,4);
-    P(g,'#f7e37a',ax+1,ay-Math.round(9+gr*4),1,2);}
-  if(gr>0.5){P(g,'#d9c26a',ax+sway,ay-H-1,1,2);P(g,'#b89a48',ax-1+sway,ay-H,1,1);P(g,'#b89a48',ax+2+sway,ay-H,1,1);}
-}
-function cropPumpkin(g,ax,ay,sway,gr){                            // labu: daun merambat + buah oranye berusuk
-  pShadow(g,ax,ay,13);
-  P(g,GO,ax-7,ay-3,4,3);P(g,GD,ax-7,ay-4,4,2);P(g,GO,ax+4,ay-3,4,3);P(g,GD,ax+4,ay-4,4,2);
-  if(gr<0.55){P(g,GM,ax-1+sway,ay-5,2,2);return;}
-  const w=Math.round(5+(gr-0.4)*8), h=Math.round(4+(gr-0.4)*6), hw=w>>1, top=ay-h;
-  P(g,'#8a3f14',ax-hw,top-1,w,h+1);                                // badan + puncak membulat
-  P(g,'#8a3f14',ax-hw-1,top+1,1,h-2);P(g,'#8a3f14',ax+hw,top+1,1,h-2); // sisi menonjol (bulat)
-  P(g,'#d97a28',ax-hw,top,w,h-1);
-  P(g,'#f0973a',ax-hw+1,top,w-2,Math.max(2,h-3));
-  for(let rx=-hw+2;rx<hw;rx+=3)P(g,'#c9691f',ax+rx,top,1,h-1);     // rusuk
-  P(g,'#ffc46a',ax-hw+1,top+1,2,2);                                // kilau
-  P(g,'#5a3f24',ax-1+sway,top-2,2,2);P(g,'#4fa03c',ax+1+sway,top-2,1,1); // tangkai
-}
-function cropJazz(g,ax,ay,sway,gr){                               // Blue Jazz: bunga bintang biru + putik kuning
-  pShadow(g,ax,ay,7);
-  const H=Math.round(3+gr*5);
-  P(g,'#357a2c',ax,ay-H,1,H);P(g,GM,ax-1,ay-2,1,1);P(g,GM,ax+1,ay-4,1,1);
-  if(gr<0.55)return;
-  const flor=(fx,fy)=>{P(g,'#4a6fca',fx-1,fy,3,1);P(g,'#4a6fca',fx,fy-1,1,3);P(g,'#88a6ef',fx,fy,1,1);P(g,'#f2d24a',fx,fy,1,1);};
-  flor(ax+sway,ay-H-1);flor(ax-2+sway,ay-H+1);flor(ax+2+sway,ay-H);
-}
-const CROPS=[cropCauli,cropTomato,cropCorn,cropPumpkin,cropJazz];
 function drawFallow(g,ax,ay,seed){                                // bedengan bera: tertutup jerami
   const st=['#b9a068','#a88f57','#cbb47c'];
   for(let i=0;i<5;i++){const o=(seed>>(i*2))&7;
@@ -3426,7 +3516,7 @@ function drawGardenPlants(g,t){                                   // 1 tanaman p
     if(kind<0){drawFallow(g,ax,ay,b.s);continue;}
     const gr=bedGrow(b,t);
     const sway=Math.round(gr*Math.sin(t/900+b.s));
-    CROPS[kind](g,ax,ay,sway,gr);
+    gambarTanam(g,kind,ax,ay,sway,gr);
   }
   /* penanda SIAP PANEN: bintang berkedip, digambar setelah semua tanaman agar tak tertutup */
   for(const b of BED){
@@ -5920,9 +6010,68 @@ let last=0, skyBucket=-1, rafId=0;
    sebagai satu pola yang diulang. */
 const ASAP=[mkGlow(46,'168,160,154'),mkGlow(66,'146,138,132'),mkGlow(92,'120,113,108')];
 const BARA_GLOW=mkGlow(20,'232,120,42');
+const ABU=petaHamparan(47,0.41,0.60), NADA_ABU=['#241f1c','#302a26','#3c3530'];
+const NADA_ARANG=['#0b0807','#14100d','#1f1814','#2d241e','#3f332a','#57473a'];
+let SEMAK_ARANG=null;                                      // tak ikut musim: dipanggang sekali saja
+/* Bercak bekas api: elips yang tepinya digoyang derau halus. Dulu tiap baris
+   digeser acak sendiri-sendiri, jadi tepinya seperti gigi sisir. */
+function gradeBayang(c0){                                   // siluet hitam sebuah kanvas
+  const c=document.createElement('canvas');c.width=c0.width;c.height=c0.height;const g=c.getContext('2d');
+  g.drawImage(c0,0,0);g.globalCompositeOperation='source-in';P(g,'#080605',0,0,c.width,c.height);return c;
+}
+function lukaBakar(g,k){
+  for(const [sk,al] of [[1,.34],[.80,.34],[.55,.36]])for(let yy=0;yy<k.h;yy++){
+    let l=-1,r=-1;
+    for(let xx=0;xx<k.w;xx++){
+      const j=Math.hypot((xx-k.w/2)/(k.w/2),(yy-k.h/2)/(k.h/2));
+      if(j<sk*(0.78+0.36*derau(k.x+xx,k.y+yy,11,61))){if(l<0)l=xx;r=xx;}
+    }
+    if(l>=0)P(g,'rgba(17,13,12,'+al+')',k.x+l,k.y+yy,r-l+1,1);
+  }
+}
+/* Semak hangus: gumpal yang sama dengan tajuk pohon, dengan nada arang.
+   Tubuhnya menutup petak padat apa adanya, tapi siluetnya tak lagi persegi. */
+function semakArang(){
+  const gp=[];
+  for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
+    if(MAP4[ty][tx]!=='#'||(tx===0&&ty===BURN_GATE.y))continue;
+    const a=n=>_acak(tx,ty,n);
+    if(tx===0||tx===COLS-1||ty<2||ty===ROWS-1){             // rimba tepi: besar-kecil tak beraturan
+      const dalam=ty===0||ty===ROWS-1&&tx%2?-0.30:-0.12;
+      for(let i=0;i<2;i++)gp.push({x:tx*T+8+(a(i)-.5)*18,y:ty*T+7+(a(i+5)-.5)*13,r:5.5+a(i+9)*5.5,k:dalam-a(i+13)*0.22,s:tx*3+ty+i});
+      gp.push({x:tx*T+8,y:ty*T+6,r:9.5,k:-0.62,s:ty+tx*7,p:1});                                   // isi gelap di belakangnya
+    }else for(let i=0;i<4;i++)
+      gp.push({x:tx*T+2+i*4+a(i)*3,y:ty*T+4+(i%2)*5+a(i+5)*3,r:4.6+a(i+9)*2.6,k:-0.10-a(i+13)*0.18,s:tx*5+ty+i});
+  }
+  const c=gumpalDaun(W,H,gp,NADA_ARANG,0.10,1), g=c.getContext('2d');
+  /* ranting telanjang: tiap satu menyerong naik lalu bercabang. Inilah yang
+     membedakan semak terbakar dari bongkahan batu. */
+  const ranting=(x,y,tg,ar)=>{
+    for(let k=0;k<tg;k++)P(g,k<tg*0.4?'#2d241e':k<tg*0.8?'#4a3c31':'#6b5a4a',x+ar*(k>>1),y-k);
+    const m=Math.floor(tg*0.45);
+    for(let k=1;k<=Math.max(2,tg>>2);k++)P(g,'#4a3c31',x+ar*(m>>1)-ar*k,y-m-k);
+  };
+  for(let ty=2;ty<ROWS-1;ty++)for(let tx=1;tx<COLS-1;tx++){
+    if(MAP4[ty][tx]!=='#')continue;
+    for(let i=0;i<3;i++)ranting(tx*T+2+i*5+Math.floor(_acak(tx,ty,72+i)*4),ty*T+5+Math.floor(_acak(tx,ty,75+i)*6),
+      7+Math.floor(_acak(tx,ty,78+i)*5),_acak(tx,ty,81+i)<.5?-1:1);
+  }
+  /* batang hangus di garis belakang: hutannya berlanjut melewati tepi peta */
+  for(let x=9,i=0;x<W-6;i++,x+=15+Math.floor(_acak(i,3,91)*16)){
+    const dasar=26+Math.floor(_acak(i,4,91)*5),tg=17+Math.floor(_acak(i,5,91)*13),mr=(_acak(i,6,91)-.5)*7,lb=3+(i%3===0?1:0);
+    for(let k=0;k<tg;k++){const dx=Math.round(mr*(k/tg)*(k/tg));
+      P(g,'#15100d',x+dx,dasar-k,lb,1);P(g,'#4a3c31',x+dx,dasar-k);P(g,'#0b0807',x+dx+lb-1,dasar-k);}
+    for(let j=0;j<3;j++){const kk=Math.floor(tg*(0.5+j*0.17)),ar=(i+j)%2?1:-1;
+      ranting(x+1+Math.round(mr*(kk/tg)*(kk/tg))+ar*2,dasar-kk,4+((i+j)%3),ar);}
+  }
+  return c;
+}
 function buildBG4(){
   const g=bg4c;
-  P(g,'#36322f',0,0,W,H);                                  // dasar abu
+  hamparan(g,ABU,NADA_ABU,0,0,W,H);                        // dasar abu, bercak besar tanpa kisi
+  /* Luka bakar dicat SEBELUM jalur: dulu sesudahnya, sehingga ia menelan
+     jalur — padahal jalur itu satu-satunya penunjuk arah di bawah asap. */
+  BURN_SCAR.forEach(k=>lukaBakar(g,k));
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     const px=tx*T,py=ty*T,r=rnd(tx,ty),cell=MAP4[ty][tx];
     if(tx===0&&ty===BURN_GATE.y){                          // mulut jalur, sisi hutan
@@ -5933,16 +6082,7 @@ function buildBG4(){
       continue;
     }
     if(cell==='#'){
-      /* Rumpun hangus rapat: massa nyaris hitam dengan beberapa goresan ranting
-         yang masih menangkap cahaya. Tanpa goresan itu ia terbaca sebagai
-         lubang pada peta, bukan sebagai semak. */
-      P(g,'#17120f',px,py,T,T);
-      P(g,'#241d19',px,py,T,1);
-      for(let i=0;i<5;i++){
-        const a=(r>>>(i*3))%T, b=(r>>>(i*2+1))%T, pj=2+((r>>>(i+4))%4);
-        P(g,i%2?'#2e2622':'#201a17',px+a,py+b,1,pj);
-      }
-      P(g,'#0e0b09',px,py+T-2,T,2);                        // pangkal membayang
+      continue;                                            // digambar sesudah tanah, lihat semakArang()
     }else if(BURN_PATH.has(tx+','+ty)){
       /* Jalur abu. ARAH LAJUR IKUT ARAH JALANNYA, aturan yang sama persis
          dengan jalan di area luar — tanpa itu jalur yang membentang ke timur
@@ -5960,22 +6100,26 @@ function buildBG4(){
         P(g,'#231d1a',px+a,py+b,1,1);
       }
       if(r%7===0)P(g,'#6e645b',px+2+(r%9),py+3+((r>>>3)%8),2,1);   // abu putih
-      if(!BURN_PATH.has((tx-1)+','+ty))P(g,'#332e2a',px,py,2,T);   // tepi ternaungi
-      if(!BURN_PATH.has((tx+1)+','+ty))P(g,'#332e2a',px+T-2,py,2,T);
-      if(!BURN_PATH.has(tx+','+(ty-1)))P(g,'#332e2a',px,py,T,2);
-      if(!BURN_PATH.has(tx+','+(ty+1)))P(g,'#332e2a',px,py+T-2,T,2);
+      /* abu menjorok ke bibir jalur, per rumpun 3 piksel — cara yang sama
+         dengan rumput di area luar; belokannya tetap siku */
+      const nz=(a,b)=>[1,1,2,1,2][Math.floor(_acak(Math.floor(a/3),b,19)*5)];
+      const abu=(x,y)=>P(g,NADA_ABU[ABU[y*W+x]],x,y);
+      const BP=(x,y)=>BURN_PATH.has(x+','+y);
+      for(let i=0;i<T;i++){
+        if(!BP(tx-1,ty)&&tx>1){const n=nz(py+i,tx);P(g,'#3f3832',px+n,py+i);for(let j=0;j<n;j++)abu(px+j,py+i);}
+        if(!BP(tx+1,ty)){const n=nz(py+i,tx+99);P(g,'#3f3832',px+T-1-n,py+i);for(let j=0;j<n;j++)abu(px+T-1-j,py+i);}
+        if(!BP(tx,ty-1)){const n=nz(px+i,ty+200);P(g,'#332d28',px+i,py+n);for(let j=0;j<n;j++)abu(px+i,py+j);}
+        if(!BP(tx,ty+1)){const n=nz(px+i,ty+300);P(g,'#75695e',px+i,py+T-1-n);for(let j=0;j<n;j++)abu(px+i,py+T-1-j);}
+      }
     }else{
       /* Tanah bekas bakar — BUTIRAN HALUS saja, tak satu pun sebesar petak.
          Satu hiasan seukuran petak, diulang tiap petak, selalu berderet jadi
          kisi; bercak besarnya diletakkan belakangan di luar perulangan ini. */
-      P(g,'#2b2724',px,py,T,T);
-      for(let i=0;i<7;i++){                                // serpih arang & bintik abu
-        const a=(r>>>(i*4))%T, b=(r>>>(i*3+1))%T;
-        P(g,i%3===0?'#574f47':'#1b1613',px+a,py+b,1,1);
-      }
-      for(let i=0;i<2;i++){                                // serpih sedikit lebih besar
-        const a=(r>>>(i*6+2))%(T-3), b=(r>>>(i*5+3))%(T-2);
-        P(g,i?'#211c19':'#3b3631',px+a,py+b,2+((r>>>i)%2),1);
+      const a0=_acak(tx,ty,51),bx=px+3+Math.floor(_acak(tx,ty,52)*9),by=py+4+Math.floor(_acak(tx,ty,53)*8);
+      if(a0<0.20){                                         // kerikil arang, bertiga
+        P(g,'#17120f',bx,by,3,2);P(g,'#51473e',bx,by,2,1);P(g,'#17120f',bx+4,by+2,2,1);P(g,'#443b34',bx+1,by+3,1,1);
+      }else if(a0<0.32){                                   // onggokan abu pucat
+        P(g,'#4d453e',bx-1,by+1,6,1);P(g,'#5c534a',bx,by,4,1);
       }
       if(r%6===1){                                         // tunggul pakis hangus
         const a=3+((r>>>7)%9);
@@ -5985,41 +6129,23 @@ function buildBG4(){
       if(r%11===4)P(g,'#17120f',px+2+((r>>>2)%8),py+6+((r>>>5)%6),4,1);  // ranting jatuh
     }
   }
-  /* --- luka bakar besar: dicat SETELAH petak, pada koordinat piksel bebas.
-     Inilah yang memutus kisi: ia tak tahu ada petak, jadi tepinya jatuh di
-     mana saja. Tiga lapis mengecil supaya tepinya tidak lurus. --- */
-  for(let i=0;i<BURN_SCAR.length;i++){
-    const k=BURN_SCAR[i], rr=rnd(k.x,k.y);
-    /* Dicat BARIS DEMI BARIS dengan lebar elips plus goyangan, bukan satu
-       fillRect. Alas persegi tetap persegi berapa pun bintik yang ditaburkan
-       di tepinya — dan persegi di tanah hutan terbaca sebagai lubang galian,
-       bukan sebagai bekas api. */
-    const cx0=k.x+k.w/2, cy0=k.y+k.h/2;
-    for(let lap=0;lap<3;lap++){
-      const sk=1-lap*0.26, al=[0.50,0.42,0.36][lap];
-      for(let yy=0;yy<k.h*sk;yy++){
-        const t2=(yy/(k.h*sk))*2-1;
-        const lb=Math.round(k.w*sk*Math.sqrt(Math.max(0,1-t2*t2))*0.5);
-        const gy=((rnd(k.x+yy,k.y+lap)>>>3)%5)-2;
-        if(lb<1)continue;
-        P(g,'rgba(20,16,14,'+al+')',Math.round(cx0-lb+gy),Math.round(cy0-k.h*sk/2+yy),lb*2,1);
-      }
-    }
-    for(let j=0;j<6;j++){                                  // abu pucat menumpuk di tepi
-      const a=(rnd(k.x+j*3,k.y+5)>>>4)%k.w;
-      P(g,'rgba(92,84,76,.22)',k.x+a,k.y-2+((rnd(a,j)>>>2)%4),3,2);
-      P(g,'rgba(92,84,76,.18)',k.x+a,k.y+k.h-2,3,2);
-    }
-  }
+  if(!SEMAK_ARANG)SEMAK_ARANG=semakArang();
+  P(g,'rgba(8,6,5,.55)',0,0,W,2*T);P(g,'rgba(8,6,5,.55)',0,(ROWS-1)*T,W,T);   // sela rumpun tepi
+  P(g,'rgba(8,6,5,.55)',0,2*T,T,BURN_GATE.y*T-2*T);P(g,'rgba(8,6,5,.55)',0,(BURN_GATE.y+1)*T,T,H);
+  P(g,'rgba(8,6,5,.55)',(COLS-1)*T,2*T,T,H);
+  g.globalAlpha=0.45;g.drawImage(gradeBayang(SEMAK_ARANG),3,3);g.globalAlpha=1; // bayangannya jatuh kanan-bawah
+  g.drawImage(SEMAK_ARANG,0,0);
   /* --- batang rebah: silinder arang, punggungnya menangkap cahaya --- */
   for(const l of BURN_LOGS){
     const px=l.x*T, py=l.y*T+5, w=l.pjg*T;
-    P(g,'#0f0c0a',px-2,py+6,w+4,3);                        // bayangan di abu
-    P(g,'#1c1613',px,py,w,7);
-    P(g,'#2f2723',px,py,w,2);                              // punggung kena cahaya
-    P(g,'#0d0a09',px,py+6,w,1);
-    for(let i=4;i<w;i+=9)P(g,'#0d0a09',px+i,py+1,1,5);     // retak melintang
-    P(g,'#3a3029',px,py,2,7);P(g,'#241d19',px+w-2,py,2,7); // ujung patah
+    P(g,'rgba(8,6,5,.55)',px,py+7,w+3,3);                  // bayangan di abu
+    P(g,'#1c1613',px,py,w,8);
+    P(g,'#3a2f27',px+1,py+1,w-2,2);P(g,'#5a4b3e',px+2,py,w-6,1);   // punggung kena cahaya
+    P(g,'#0d0a09',px,py+6,w,2);
+    for(let i=7;i<w-4;i+=5+((i*7)%6)){                     // sisik arang tak seragam
+      P(g,'#0d0a09',px+i,py+1+(i%2),1,4);P(g,'#463a30',px+i+1,py+2+(i%2),1,2);}
+    P(g,'#4e4136',px,py+1,3,6);P(g,'#6b5a4a',px,py+2,2,4);P(g,'#2d241e',px+1,py+3,1,2);  // ujung potong, lingkar tahun
+    P(g,'#0d0a09',px+w-1,py,1,2);P(g,'#0d0a09',px+w-2,py+6,2,2);
   }
   /* --- batang berdiri & tunggul --- */
   for(const b of BURN_TREES){
@@ -6032,11 +6158,15 @@ function buildBG4(){
       P(g,'#0f0c0a',px-5,py-2,10,3);                       // bayangan pangkal
       for(let k=0;k<h;k++){
         const dx=ms(k), yy=py-1-k;
-        P(g,'#191310',px-2+dx,yy,5,1);                     // batang
-        P(g,'#322a25',px-2+dx,yy,1,1);                     // sisi kena cahaya
-        P(g,'#0c0908',px+2+dx,yy,1,1);
+        const lb=k<4?7-(k>>1):k>h*0.7?4:5, kr=k<4?3-(k>>1):2;    // mekar di pangkal, menirus ke puncak
+        P(g,'#1f1814',px-kr+dx,yy,lb,1);                   // batang
+        P(g,'#5a4a3d',px-kr+dx,yy,1,1);P(g,'#392e26',px-kr+1+dx,yy,1,1);   // sisi kena cahaya
+        P(g,'#0c0908',px-kr+lb-1+dx,yy,1,1);
+        if((k*5+b.s)%11===0)P(g,'#0c0908',px-1+dx,yy,2,1); // retak sisik arang
+        if(b.s%3===0&&k>5&&k<17&&(k%5)<3)                  // sisa bara di celah kulit
+          P(g,k%5===1?'#f0923c':'#a8431a',px+((k*3)%2)+dx,yy,1,1);
       }
-      P(g,'#241d19',px-3,py-3,7,3);                        // pangkal melebar
+      P(g,'#2d241e',px-5,py-1,3,1);P(g,'#14100d',px+4,py-1,2,1);   // akar menjulur
       /* RANTING. Batang lurus tanpa apa pun di puncaknya terbaca sebagai
          tiang pancang; pohon yang mati terbakar tetap punya ranting, dan
          justru ranting telanjang itulah yang membuatnya terbaca sebagai
@@ -6045,7 +6175,7 @@ function buildBG4(){
         const kk=h-5-i*Math.max(4,(h-10)>>2), yy=py-1-kk, bx=px+ms(kk);
         const ar=(b.s+i)%2?1:-1, pj=5+((b.s+i*3)%5);
         for(let k=0;k<pj;k++)                              // ranting utama, menyerong naik
-          P(g,'#191310',bx+ar*(2+k),yy-((k*3)>>2),1,1);
+          P(g,k<3?'#1f1814':'#33291f',bx+ar*(2+k),yy-((k*3)>>2),1,1);
         const ux=bx+ar*(2+pj-1), uy=yy-(((pj-1)*3)>>2);
         for(let k=1;k<=2+((b.s+i)%2);k++)                  // cabang kecil di ujung
           P(g,'#231c18',ux+ar*k,uy-k,1,1);
@@ -6059,11 +6189,12 @@ function buildBG4(){
         P(g,'#191310',px+ms(h-1)+(mr<0?-k:k),py-h-k,1,1);
     }else{
       P(g,'#0f0c0a',px-6,py-2,12,3);
-      P(g,'#191310',px-4,py-9,9,9);                        // tunggul pendek
-      P(g,'#322a25',px-4,py-9,1,9);
-      P(g,'#241d19',px-4,py-9,9,2);                        // bidang tebangan
-      P(g,'#120e0c',px-2,py-8,5,1);                        // lubang gosong di tengah
-      for(let i=0;i<4;i++)P(g,'#0c0908',px-3+i*2,py-7,1,5);
+      P(g,'#1f1814',px-4,py-8,9,8);P(g,'#1f1814',px-5,py-2,11,2);  // tunggul pendek, pangkal mekar
+      P(g,'#4a3c31',px-4,py-7,1,6);P(g,'#0c0908',px+4,py-7,1,7);
+      P(g,'#0c0908',px-1,py-5,1,4);P(g,'#0c0908',px+2,py-6,1,3);
+      P(g,'#5a4a3d',px-3,py-10,7,1);P(g,'#4a3c31',px-4,py-9,9,2);  // bidang tebangan, kena cahaya
+      P(g,'#6e5d4d',px-2,py-9,3,1);P(g,'#241c17',px,py-8,3,1);     // lingkar tahun gosong
+      P(g,'#33291f',px+3,py-12,1,3);                               // serpihan mencuat
     }
   }
   /* --- kawah bara: bagian GELAPNYA saja; pendarnya hidup per bingkai --- */
