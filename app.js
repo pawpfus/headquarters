@@ -278,9 +278,99 @@ const BURN_SCAR=[
   {x:110,y:92,w:52,h:34},{x:342,y:28,w:46,h:62},{x:206,y:142,w:58,h:30},
   {x:70,y:250,w:96,h:34},
 ];
+/* =========================================================================
+   CATATAN PEMAIN — satu-satunya tempat permainan ini mengingat sesuatu
+   Disimpan di perangkat (localStorage), tak pernah dikirim ke mana pun. Kalau
+   penyimpanannya ditolak (mode penyamaran, kuota penuh), permainan tetap jalan
+   dan catatannya bertahan sampai halaman ditutup.
+   Isi yang dibaca DISARING: angka rusak atau kunci asing tidak boleh masuk ke
+   gambar maupun hitungan.
+   ========================================================================= */
+const CATATAN_KUNCI='hq-catatan-v1';
+const catatan={ikan:{},bibit:{},cacat:{},babak:0,mutu:0,tingkat:0,stok:0,tanam:[],apiCek:0,hangus:0};
+let catatanAman=true;                                      // false = tak bisa disimpan di perangkat ini
+const bulat=(v,maks)=>Number.isFinite(v)&&v>0?Math.min(maks,Math.floor(v)):0;
+function catatanMuat(){
+  let d=null;
+  try{d=JSON.parse(localStorage.getItem(CATATAN_KUNCI)||'null');}catch(e){catatanAman=false;}
+  if(!d||typeof d!=='object')return;
+  for(const k in (d.ikan||{})){const v=d.ikan[k]||{};
+    if(bulat(v.n,1e6))catatan.ikan[k]={n:bulat(v.n,1e6),cm:bulat(v.cm,500)};}
+  for(const k in (d.bibit||{}))if(bulat(d.bibit[k],1e6))catatan.bibit[k]=bulat(d.bibit[k],1e6);
+  for(const k in (d.cacat||{}))if(bulat(d.cacat[k],1e6))catatan.cacat[k]=bulat(d.cacat[k],1e6);
+  catatan.babak=bulat(d.babak,1e6);catatan.mutu=bulat(d.mutu,100);
+  catatan.tingkat=bulat(d.tingkat,3);catatan.stok=bulat(d.stok,99);
+  catatan.apiCek=bulat(d.apiCek,1e15);catatan.hangus=bulat(d.hangus,1e6);
+  if(Array.isArray(d.tanam))catatan.tanam=d.tanam.slice(0,LUBANG_DI.length).map(v=>bulat(v,1e15));
+}
+function catatanSimpan(){
+  try{localStorage.setItem(CATATAN_KUNCI,JSON.stringify(catatan));catatanAman=true;}
+  catch(e){catatanAman=false;}
+}
+/* --- LUBANG TANAM --------------------------------------------------------
+   Dua puluh empat titik di hutan terbakar. Letaknya dicari dengan skrip:
+   berjarak minimal tiga petak, tak di jalur, tak menghalangi menara, dan
+   dengan semuanya padat setiap petak lapang tetap terjangkau dari gerbang. */
+const LUBANG_DI=[[7,2],[10,2],[13,2],[20,2],[1,3],[4,4],[16,4],[23,5],[1,7],[19,7],[4,8],[10,8],
+  [16,8],[23,10],[1,11],[13,6],[11,12],[4,14],[7,14],[22,14],[13,15],[3,17],[10,17],[22,17]];
+/* w,h = kanvas pohon dewasa; perawakannya yang membedakan jenis */
+const POHON=[{nm:'SENGON',w:36,h:58},{nm:'MAHONI',w:40,h:54},{nm:'TREMBESI',w:50,h:52},{nm:'JATI',w:34,h:52}];
+const TAHAP_NM=['','TUNAS','MUDA','REMAJA','DEWASA'];
+const TUMBUH=[0,10*6e4,3*36e5,24*36e5];                    // umur awal tiap tahap: 0 · 10 menit · 3 jam · 1 hari
+const TAHAP_BOBOT=[0,0.35,0.55,0.8,1];
+const tahapLubang=i=>{const t0=catatan.tanam[i];if(!t0)return 0;
+  const u=Date.now()-t0;let s=1;while(s<4&&u>=TUMBUH[s])s++;return s;};
+const pulih=()=>LUBANG_DI.reduce((n,_,i)=>n+TAHAP_BOBOT[tahapLubang(i)],0)/LUBANG_DI.length;
+const lamaLagi=ms=>ms<36e5?Math.max(1,Math.ceil(ms/6e4))+' menit':Math.ceil(ms/36e5)+' jam';
+/* nama, pesan & tombolnya dibaca banner setiap kali didekati, jadi selalu
+   menurut keadaan lubang itu sekarang */
+const LUBANG=LUBANG_DI.map(([x,y],i)=>({id:'lubang-'+i,i,isTanam:true,rect:{x,y,w:1,h:1},
+  jenis:POHON[(i*7+(i>>2))%POHON.length],
+  get color(){return tahapLubang(this.i)?'#7ee06a':catatan.stok?'#e8c05a':'#8f8478';},
+  get name(){const s=tahapLubang(this.i);return s?this.jenis.nm+' · '+TAHAP_NM[s]:'LUBANG TANAM';},
+  get btn(){return tahapLubang(this.i)?'LIHAT':'TANAM';},
+  get desc(){const s=tahapLubang(this.i);
+    if(s===4)return 'Sudah dewasa dan menaungi tanah di sekitarnya';
+    if(s)return 'Jadi '+TAHAP_NM[s+1].toLowerCase()+' sekitar '+lamaLagi(TUMBUH[s]-(Date.now()-catatan.tanam[this.i]))+' lagi';
+    return catatan.stok?'Bibit '+this.jenis.nm.toLowerCase()+' siap ditanam · sisa '+catatan.stok
+                       :'Bibit pohon habis. Sortir bibit di rak pembibitan dulu';},
+}));
+/* --- API KEMBALI ---------------------------------------------------------
+   Selama masih ada lubang kosong, sisa bara di sana bisa menyambar pohon yang
+   sudah ditanam. Diundi sekali tiap 6 jam waktu asli, juga selama permainan
+   ditutup: makin banyak lubang terisi, makin kecil peluangnya, dan begitu
+   kedua puluh empatnya terisi hutannya aman seterusnya.
+   Yang tersambar dipilih dari tiga pohon terdekat dengan lubang kosong — api
+   datang dari tepi yang belum pulih. Sekali tinggal paling banyak tiga pohon,
+   supaya libur panjang tidak menghapus semuanya. */
+const API_JEDA=6*36e5, API_MAKS=3;
+const jumlahTanam=()=>LUBANG_DI.reduce((n,_,i)=>n+(catatan.tanam[i]?1:0),0);
+const peluangApi=()=>{const n=jumlahTanam(),N=LUBANG_DI.length;return !n||n>=N?0:0.05+0.15*(N-n)/N;};
+const apiTunda=[];                                         // {i,s}: tersambar, tapi belum dipertunjukkan
+function apiSambar(){
+  const kosong=LUBANG_DI.filter((_,i)=>!catatan.tanam[i]);
+  const calon=LUBANG_DI.map(([x,y],i)=>({i,d:Math.min(...kosong.map(([a,b])=>Math.hypot(a-x,b-y)))}))
+    .filter(q=>catatan.tanam[q.i]).sort((a,b)=>a.d-b.d).slice(0,3);
+  if(!kosong.length||!calon.length)return false;
+  const i=calon[Math.floor(Math.random()*calon.length)].i;
+  apiTunda.push({i,s:tahapLubang(i)});
+  catatan.tanam[i]=0;catatan.hangus++;
+  return true;
+}
+function apiPeriksa(){
+  const kini=Date.now();
+  if(!peluangApi()||!catatan.apiCek||catatan.apiCek>kini){catatan.apiCek=kini;return;}
+  const n=Math.floor((kini-catatan.apiCek)/API_JEDA);if(n<1)return;
+  let kena=0;
+  for(let k=0;k<Math.min(n,400)&&kena<API_MAKS&&peluangApi();k++)if(Math.random()<peluangApi()&&apiSambar())kena++;
+  catatan.apiCek+=n*API_JEDA;
+  catatanSimpan();
+}
+catatanMuat();
 const DECOR4_SOLID=[
   ...BURN_TREES.map(t=>({x:t.x,y:t.y,w:1,h:1})),      // batang berdiri = solid
   ...BURN_LOGS.map(l=>({x:l.x,y:l.y,w:l.pjg,h:1})),   // batang rebah = solid
+  ...LUBANG.map(l=>l.rect),                           // lubang tanam & pohonnya
 ];
 /* ---------- peta kepadatan per-lantai ---------- */
 function makeSolid(map,tools,decor){
@@ -313,7 +403,7 @@ const LIFT_TOOL=[
    (kolom 11-13, baris 1). Perpindahan pakai mekanisme fade yang sama dengan lift, tapi
    membawa titik-muncul (spawn) tujuan supaya dino keluar/masuk tepat di depan pintu. */
 const PRIME_DOOR={x:12,y:18,w:2,h:1};      // pintu keluar lt.1 (sudah digambar di buildBG)
-const OUT_DOOR ={x:11,y:1, w:3,h:1};       // pintu balik ke markas di fasad luar
+const OUT_DOOR ={x:11,y:1, w:3,h:1};       // pintu balik ke markas di lobi menara
 const DOOR_OUT={id:'door-out',name:'MAIN GATE', btn:'KELUAR &#9660;', isPortal:true, to:2,
   spawn:{x:12.5*T,y:2*T+12,dir:'down'}, color:'#7ee06a', desc:''};   // tanpa subtitle
 const DOOR_IN ={id:'door-in', name:'MAIN GATE',btn:'MASUK &#9650;',  isPortal:true, to:0,
@@ -365,6 +455,9 @@ for(let y=BURN_GATE.y;y<BURN_GATE.y+BURN_GATE.h;y++){const x=BURN_GATE.x+1;
 // papan info poktan (luar): petak tepat di bawah papan = zona baca
 for(let x=NOTICE_RECT.x;x<NOTICE_RECT.x+NOTICE_RECT.w;x++){const y=NOTICE_RECT.y+NOTICE_RECT.h;
   if(!SOLIDS[2][y*COLS+x])ZONES[2][x+','+y]=noticeBoard;}
+// lubang tanam: kedelapan petak di sekelilingnya (jaraknya minimal tiga, jadi tak bertumpuk)
+for(const L of LUBANG)for(let y=L.rect.y-1;y<=L.rect.y+1;y++)for(let x=L.rect.x-1;x<=L.rect.x+1;x++){
+  const k=x+','+y;if(!SOLIDS[3][y*COLS+x]&&!ZONES[3][k])ZONES[3][k]=L;}
 let zoneOf=ZONES[0];
 
 /* ---------- kabut perang (mobile): cahaya mengikuti dino ----------
@@ -444,7 +537,7 @@ R:[6,5,6,5,5],S:[3,4,2,1,6],T:[7,2,2,2,2],U:[5,5,5,5,7],V:[5,5,5,5,2],W:[5,5,5,7
 X:[5,5,2,5,5],Y:[5,5,2,2,2],Z:[7,1,2,4,7],'0':[7,5,5,5,7],'1':[2,6,2,2,7],
 '2':[6,1,2,4,7],'3':[6,1,2,1,6],'4':[5,5,7,1,1],'5':[7,4,6,1,6],'6':[3,4,6,5,2],
 '7':[7,1,2,2,2],'8':[7,5,2,5,7],'9':[2,5,3,1,6],'-':[0,0,7,0,0],'.':[0,0,0,0,2],
-'/':[1,1,2,4,4],':':[0,2,0,2,0],' ':[0,0,0,0,0],s:[0,3,4,1,6]};  // s huruf kecil (khusus label CPCLs)
+'/':[1,1,2,4,4],':':[0,2,0,2,0],' ':[0,0,0,0,0],'+':[0,2,7,2,0],'%':[5,1,2,4,5],s:[0,3,4,1,6]};  // s huruf kecil (khusus label CPCLs)
 function textW(s){return s.length*4-1;}
 function drawText(g,s,x,y,color){
   g.fillStyle=color;
@@ -2836,6 +2929,63 @@ function papanBedeng(g,px,py,a,b,l,r){                              // a/b/l/r =
   if(b&&l)pasak(px,py+T-3,7);if(b&&r)pasak(px+T-3,py+T-3,7);        // pasak sudut
   if(a&&l)pasak(px,py-1,4);if(a&&r)pasak(px+T-3,py-1,4);
 }
+const nadaDaun=S=>[campur(S.mass,'#0a1420',0.38),S.mass,S.mid,S.hi,S.hi2,S.dots[3]];
+/* --- GEDUNG MARKAS -------------------------------------------------------
+   Satu pencakar langit abu-abu, merapat ke tepi rimba di baris 0-1 seperti
+   bangunan awalnya, jadi halamannya utuh. Ruangnya cuma 32 piksel, maka
+   puncaknya sengaja lewat dari tepi peta: yang terlihat hanya kaki menara, dan
+   mata meneruskan sendiri sisanya ke atas.
+   nada = [sorot, terang, badan, teduh, gelap, kaca atas, kaca bawah] */
+const MENARA_N=['#b9c1cc','#949eab','#717b89','#535c69','#363d48','#8fa3b5','#3d4a59'];
+function menara(g,x,w,y0,y1,N,benih){
+  const lampu=daylight.lamp, sp=5, mk=w-sp;                // mk = lebar muka; sisanya sisi kanan
+  P(g,N[2],x,y0,mk,y1-y0);
+  P(g,N[4],x+mk,y0,sp,y1-y0);P(g,N[3],x+mk,y0,1,y1-y0);    // sisi teduh = ketebalan gedung
+  for(let y=y0+4,l=0;y+2<y1;y+=3,l++){
+    const k=campur(N[5],N[6],Math.min(1,(y-y0)/(y1-y0)*1.05));
+    P(g,k,x+2,y,mk-4,2);                                   // pita kaca satu lantai
+    P(g,campur(k,'#dfe8ef',.22),x+2,y,mk-4,1);
+    P(g,campur(N[3],N[6],.5),x+2,y+2,mk-4,1);              // bayang tiap pelat lantai
+    P(g,campur(N[4],N[6],.5),x+mk+1,y,sp-2,1);
+    for(let i=x+2,c=0;i+3<=x+mk-2;i+=4,c++)                // ruang yang masih lembur
+      if(_acak(c,l,benih)<.36&&lampu>.05)P(g,campur(k,['#ffe2a0','#f2c56c','#d8e6ee'][Math.floor(_acak(c,l,benih+1)*3)],Math.min(.9,lampu)),i,y,3,2);
+  }
+  for(let i=x+5;i<x+mk-3;i+=4)P(g,N[1],i,y0+4,1,y1-y0-4);  // sirip menerus, menarik mata ke atas
+  if(lampu<.6)for(let y=y0+3;y<y1;y++){                    // pantulan langit menyerong di muka kaca
+    const o=x+mk*0.72-(y-y0)*0.42;
+    for(const [d,l,a] of [[0,5,.13],[8,2,.10]]){const a0=Math.max(x+2,Math.round(o+d)),b0=Math.min(x+mk-2,Math.round(o+d+l));
+      if(b0>a0)P(g,'rgba(226,238,247,'+a*(1-lampu)+')',a0,y,b0-a0,1);}}
+  P(g,N[1],x,y0,2,y1-y0);P(g,N[0],x,y0,1,y1-y0);           // sudut kiri kena cahaya
+  P(g,N[3],x+mk-2,y0,2,y1-y0);
+}
+function gedungMarkas(g,SS){
+  const lampu=daylight.lamp, dm=12*T+8, N=MENARA_N, lx=dm-31, lw=57;
+  P(g,'rgba(0,0,0,.34)',dm-29,32,64,3);P(g,'rgba(0,0,0,.16)',dm-26,35,64,2);
+  menara(g,dm-31,62,-9,31,N,41);
+  /* --- lobi kaca --- */
+  P(g,N[4],lx,17,lw,15);P(g,N[0],lx,16,lw,1);P(g,N[2],lx,17,lw,1);P(g,N[3],lx,18,lw,1);
+  for(let j=0;j<12;j++)P(g,campur(campur('#5b6d7d','#2c3641',j/11),campur('#ffdf9c','#c9924a',j/11),Math.min(.92,lampu)),lx+2,19+j,lw-4,1);
+  if(lampu<.5)for(let j=0;j<11;j++){P(g,'rgba(224,236,245,.20)',lx+9-(j>>1),20+j,3,1);P(g,'rgba(224,236,245,.20)',lx+53-(j>>1),20+j,2,1);}
+  for(const x of [lx,lx+7,lx+14,lx+46,lx+lw-2]){P(g,N[2],x,18,2,14);P(g,N[0],x,18,1,14);}      // tiang lobi
+  /* pintu geser kaca */
+  P(g,N[4],dm-14,19,28,13);
+  for(const s of [0,1]){const x=dm-12+s*12;
+    P(g,N[3],x,21,12,11);P(g,campur('#7f98aa','#ffe6ae',Math.min(1,lampu)),x+1,22,10,9);
+    P(g,campur('#a9c0cf','#fff2cc',Math.min(1,lampu)),x+1,22,10,2);
+    if(lampu<.5)for(let j=0;j<8;j++)P(g,'rgba(232,243,250,.34)',x+7-(j>>1),22+j,2,1);
+    P(g,N[0],s?x+1:x+10,25,1,4);}
+  P(g,N[4],dm,21,1,11);
+  /* kanopi baja */
+  P(g,N[0],dm-18,16,36,1);P(g,N[1],dm-18,17,36,1);P(g,N[3],dm-18,18,36,1);P(g,'rgba(12,16,24,.36)',dm-14,19,28,2);
+  /* undakan */
+  P(g,'#8b939e',dm-20,32,40,1);P(g,'#6c7480',dm-20,33,40,1);P(g,'#7b838f',dm-22,34,44,1);P(g,'#4d5560',dm-22,35,44,1);
+  /* bak tanaman beton di kiri-kanan, ikut musim */
+  for(const x of [dm-46,dm+33]){
+    P(g,'rgba(0,0,0,.28)',x+1,33,13,2);
+    P(g,'#5a626e',x,28,13,5);P(g,'#98a1ad',x,28,13,1);P(g,'#3d444f',x+12,29,1,4);
+    g.drawImage(gumpalDaun(15,9,[{x:4,y:5,r:3.6,s:1},{x:11,y:5,r:3.6,s:4},{x:7.5,y:3.8,r:3.6,s:2}],nadaDaun(SS),0.4),x-1,20);}
+  if(lampu>.1)pool(g,dm-22,36,44,13,'255,214,140',.20*lampu);
+}
 let RIMBA={id:'',c:null};                                  // rimba terpanggang, per musim
 function buildBG3(){
   const g=bg3c, SS=SN();                                  // SS = palet musim aktif
@@ -3043,40 +3193,7 @@ function buildBG3(){
     g.drawImage(RIMBA.c,0,0);
     P(g,'rgba(6,14,10,.40)',0,30,W,2);P(g,'rgba(6,14,10,.20)',T,32,W-2*T,3);  // bayang dasar hutan
   })();
-  /* --- GEDUNG markas modern: berdiri di lapangan (± kolom 8-16) --- */
-  (function(){
-    const bx=8*T, bw=9*T, right=bx+bw;
-    P(g,'rgba(0,0,0,.32)',bx+4,31,bw-2,3);                            // bayang rapat di kaki gedung
-    P(g,'rgba(0,0,0,.15)',bx+1,34,bw+4,3);                            // lalu melunak ke tanah
-    const B=ramp('#5c6470');
-    P(g,B.base,bx,4,bw,28);                                          // badan beton
-    P(g,campur(B.base,B.hi,0.35),bx,7,bw,9);                         // atas menangkap langit
-    P(g,campur(B.base,B.lo,0.35),bx,25,bw,4);P(g,B.lo,bx,29,bw,3);   // pangkal meredup bertahap
-    for(let x=bx+15;x<right;x+=14){P(g,campur(B.base,B.lo,0.45),x,7,1,22);P(g,campur(B.base,B.hi,0.55),x+1,7,1,22);} // nat panel
-    P(g,campur(B.base,B.lo,0.45),bx,17,bw,1);P(g,campur(B.base,B.hi,0.5),bx,18,bw,1);
-    P(g,'#474e58',right,5,4,27);P(g,'#3a404a',right,5,4,1);          // sisi kanan (kesan 3D)
-    P(g,'#2f353d',right+3,6,1,26);                                   // tepi terjauh
-    P(g,'#3c424b',bx-2,0,bw+6,5);P(g,'#6a737f',bx-2,0,bw+6,1);P(g,'#525a65',bx-2,1,bw+6,2);
-    P(g,'#2b3038',bx-2,5,bw+6,1);P(g,'rgba(12,16,26,.30)',bx,6,bw,2); // parapet + bayangnya di dinding
-    const kaca=(x,y)=>{
-      P(g,'#2a303a',x-1,y-1,13,10);                                  // kusen
-      for(let j=0;j<8;j++)P(g,['#6fa9c9','#5f9abd','#4f89ae','#43799d','#3a6b8d','#335f7f','#2d5471','#284a65'][j],x,y+j,11,1);
-      for(let j=0;j<8;j++){P(g,'rgba(214,238,250,.42)',x+7-j+(j>6?1:0),y+j,j>6?1:2,1);  // pantulan miring
-        if(j<6)P(g,'rgba(214,238,250,.22)',x+10-j,y+j,1,1);}
-      P(g,'#2a303a',x+5,y,1,8);                                      // palang tengah
-      P(g,'#8a929c',x-2,y+8,15,1);P(g,'rgba(12,16,26,.30)',x-1,y+9,13,1);};  // ambang + bayang
-    [bx+3,bx+18,right-29,right-14].forEach(x=>{kaca(x,8);kaca(x,20);});
-    const dx=11*T, dw=3*T, dm=dx+Math.floor(dw/2);                    // pintu kaca modern tengah
-    P(g,'#3a414b',dx-2,4,dw+4,28);P(g,'#23272e',dx,10,dw,22);        // portal + kaca abu gelap
-    P(g,'rgba(88,98,110,0.30)',dx+2,12,dw-4,18);                     // pantulan kaca abu transparan (bukan lampu terang)
-    for(let x=dx+2;x<dx+dw-2;x+=5)P(g,'rgba(150,170,190,.10)',x,12,1,18);
-    P(g,'#20242b',dm-1,10,2,22);P(g,'#8f9aa8',dm-4,20,2,3);P(g,'#8f9aa8',dm+3,20,2,3); // pembagi + gagang abu
-    P(g,'#9aa2ac',dx-4,4,dw+8,2);P(g,'#8a929c',dx-4,6,dw+8,1);       // kanopi beton datar
-    P(g,'#6e7680',dx-4,7,dw+8,1);
-    P(g,'rgba(0,0,0,.28)',dx-3,8,dw+6,2);                            // kanopi menaungi pintu
-    P(g,'#8a929c',dx-6,32,dw+12,4);P(g,'#9aa2ac',dx-6,32,dw+12,1);   // teras/apron beton
-    P(g,'#5f666f',dx-6,35,dw+12,1);
-  })();
+  gedungMarkas(g,SS);
 }
 buildBG3();
 
@@ -3172,7 +3289,6 @@ const scarecrow=furn({x:11,y:13,w:1,h:1},14,(g,w,h)=>{
 });
 FURN.push(scarecrow);
 /* pepohonan mengisi lapangan (furnitur, urut kedalaman) — kanopi menyesuaikan ukuran kanvas */
-const nadaDaun=S=>[campur(S.mass,'#0a1420',0.38),S.mass,S.mid,S.hi,S.hi2,S.dots[3]];
 const treePaint=(seed,opt)=>(g,w,h)=>{
   const S=SN(), o=opt||{};                                           // palet ikut musim
   const th=o.trunk||14, ch=h-th;                                     // tinggi batang · tinggi tajuk
@@ -3400,6 +3516,17 @@ const IKAN=[
   {nm:'MAS',   hb:[1,3,4,4,4,4,3,2],     c:'#e0a53a',d:'#8e5a0c',p:'#ffe9a8',
    laju:26,dalam:[0.42,0.82],malu:0.82,jendela:640, langka:0.07,lawan:7},
 ];
+/* rentang panjang (cm) tiap jenis; undiannya condong ke tengah-bawah, jadi rekor
+   makin lama makin sulit dipecahkan */
+const IKAN_CM={WADER:[6,15],NILA:[14,38],LELE:[20,62],GURAME:[18,55],MAS:[20,68]};
+function ikanCatat(sp){                                    // → baris keterangan di atas kepala dino
+  const [lo,hi]=IKAN_CM[sp.nm], u=(Math.random()+Math.random())/2;
+  const cm=Math.round(lo+(hi-lo)*Math.pow(u,1.25)), v=catatan.ikan[sp.nm]||{n:0,cm:0};
+  const teks=[sp.nm+' '+cm+' CM'];
+  if(!v.n)teks.push('JENIS BARU');else if(cm>v.cm)teks.push('REKOR BARU');
+  catatan.ikan[sp.nm]={n:v.n+1,cm:Math.max(v.cm,cm)};catatanSimpan();
+  return teks;
+}
 IKAN.forEach(sp=>{sp.hi=ramp(sp.c).hi;sp.tinggi=Math.max(...sp.hb);});
 /* Kibasan dikerjakan dengan MENGGESER ekor 1 px, badannya diam. Itu cukup
    untuk terbaca sebagai berenang, dan jauh lebih murah daripada menyiapkan
@@ -3520,7 +3647,7 @@ function drawProduce(g,x,y,kind){
 const PICK_DUR=1600;
 function drawPick(g,t){
   const p=player.pick; if(!p)return;
-  const a=(t-p.t0)/PICK_DUR;
+  const a=(t-p.t0)/(p.dur||PICK_DUR);
   if(!(a>=0&&a<1)){player.pick=null;return;}
   const hx=Math.round(player.x), hy=Math.round(player.y)-21;         // tepat di atas kepala
   let x,y;
@@ -3540,6 +3667,12 @@ function drawPick(g,t){
   if(a>=0.3&&a<0.55){                                                // kilau "dapat!" sesaat
     const s=(a-0.3)/0.25;g.globalAlpha=(1-s)*0.9;
     P(g,'#fff3b0',hx-6,hy-1,1,1);P(g,'#fff3b0',hx+6,hy-2,1,1);P(g,'#fff3b0',hx,hy-8,1,1);
+  }
+  if(p.teks&&a>=0.3){                                                // nama, ukuran, rekor
+    const w=Math.max(...p.teks.map(textW))+6, h=p.teks.length*7+3;
+    const kx=Math.round(cam.x), tx=Math.max(kx+2,Math.min(kx+cv.width-w-2,hx-(w>>1))), ty=Math.max(2,hy-11-h);
+    P(g,'rgba(6,14,20,.88)',tx,ty,w,h);P(g,'#5ab0f2',tx,ty+h-1,w,1);
+    p.teks.forEach((s,i)=>drawText(g,s,tx+((w-textW(s))>>1),ty+2+i*7,i?'#ffd23a':'#dcecfa'));
   }
   g.globalAlpha=1;
 }
@@ -3936,6 +4069,7 @@ function diveStart(){
 function diveTombol(teks){
   const b=document.getElementById('btnJump');
   if(b)b.textContent=teks;
+  btnBuku.hidden=teks!=='JUMP';                            // buku disimpan selama minigame
 }
 /* Analog dipadamkan selama battle: ia tak dipakai di sana, dan di layar kecil
    ia menutupi bar-nya. display='' mengembalikannya ke aturan CSS, bukan
@@ -4047,7 +4181,8 @@ function diveUpdate(dt){
     if(f){
       f.endT=now;
       if(dive.dapat){f.done=1;
-        player.pick={kind:6+IKAN.indexOf(dive.dapat),t0:now,fx:f.bx,fy:f.by};}
+        player.pick={kind:6+IKAN.indexOf(dive.dapat),t0:now,fx:f.bx,fy:f.by,
+          dur:2600,teks:ikanCatat(dive.dapat)};}
       else f.done=-1;
     }
     /* Banner dilupakan supaya pemeriksaan zona di update() memunculkannya lagi;
@@ -4891,6 +5026,7 @@ function setBanner(tool){
   bKey.textContent=tool.isLift?'[ENTER] UNTUK BERPINDAH LANTAI':
     tool.isPortal?'[ENTER] UNTUK LEWATI PINTU':
     tool.isBoard?'[ENTER] BACA PENGUMUMAN BERIKUTNYA':
+    tool.isTanam?(tahapLubang(tool.i)?'':'[ENTER] UNTUK MENANAM'):
     tool.isBed?'[ENTER] UNTUK MEMANEN':
     tool.isFish?'[ENTER] UNTUK MEMANCING':
     tool.isSemai?'[ENTER] UNTUK MELIHAT':
@@ -4904,6 +5040,7 @@ function openTool(tool){
   if(tool.isPortal){startTravel(tool.to,tool.spawn);return;}    // pintu utama ↔ area luar
   if(tool.isBoard){tool.idx=(tool.idx+1)%tool.msgs.length;tool.desc=tool.msgs[tool.idx]; // baca pengumuman berikutnya
     bDesc.textContent=tool.desc;beep(680,.05,.04);return;}
+  if(tool.isTanam){tanamBibit(tool);return;}                                             // lubang tanam di hutan
   if(tool.isBed){harvestNear();return;}                                                  // panen bedengan terdekat
   if(tool.isEgg){pickEggNear();return;}                                                  // pungut telur ayam
   if(tool.isFish){player.fish?fishHook():fishStart();return;}   // lempar umpan, lalu tarik saat menyambar
@@ -4945,12 +5082,14 @@ menu.addEventListener('click',e=>{if(e.target===menu)toggleMenu(false);});
 let floor=0;
 const FADE_DUR=1.05, FADE_HALF=.5;
 const fade={on:false,t:0,to:0,swapped:false,spawn:null};
-const floorName=n=>['LANTAI 1 · RUANG KERJA','','','HUTAN TERBAKAR'][n];
+const floorName=n=>['LANTAI 1 · RUANG KERJA','','',pulih()>=1?'HUTAN YANG PULIH':'HUTAN TERBAKAR'][n];
 
 /* tukar seluruh rujukan denah ke area n; tempatkan dino di `spawn` (bila ada)
    atau default tepat di depan pintu lift. spawn={x,y,dir} dalam piksel. */
 function setFloor(n,spawn){
   floor=n;
+  if(n===3){apiPeriksa();segarkanHutan();         // ada yang tumbuh, atau tersambar api, selama ditinggal?
+    apiPertunjukkan(1100);}
   syncFloorBG(n);                                 // latar lantai ini mungkin tertinggal (dibangun malas)
   solid=SOLIDS[n];zoneOf=ZONES[n];FURN=FURNS[n];anims=ANIMS[n];ROOMS=ROOMSETS[n];
   ROOMS.forEach(r=>r.a=1);                        // kabut pekat lagi di area baru
@@ -5023,7 +5162,7 @@ function drawFade(){
        ia masih bertiga, jadi fade.to=3 memberi undefined dan textW() mematikan
        seluruh bingkai di tengah perpindahan — cacat yang tak terlihat sampai
        gerbangnya benar-benar dilewati. */
-    const s=['1ST FLOOR','2ND FLOOR','OUTSIDE','BURNT FOREST'][fade.to]||'',k=2;
+    const s=['1ST FLOOR','2ND FLOOR','OUTSIDE',pulih()>=1?'GREEN FOREST':'BURNT FOREST'][fade.to]||'',k=2;
     cx.globalAlpha=Math.min(1,(a-.55)/.35);
     cx.setTransform(k,0,0,k,Math.round((cv.width-textW(s)*k)/2),Math.round(cv.height/2-3*k));
     drawText(cx,s,0,0,'#4ce0ff');
@@ -5102,7 +5241,7 @@ const TINGKAT=[{tray:5,jenis:3,laju:52,naik:7},
 const BIBIT_SEL=4;                       // sel per tray
 const BIBIT_DENDA=0.17;                  // mutu yang hilang tiap kesalahan
 /* tingkat BERTAHAN antar kunjungan: ia milik pemain, bukan milik satu babak. */
-const bibit={on:false,fase:'',ft:0,t:0,rak:[],baris:[],stok:[],antre:0,tingkat:0,
+const bibit={on:false,fase:'',ft:0,t:0,rak:[],baris:[],stok:[],antre:0,tingkat:catatan.tingkat,kirim:{},hadiah:0,
              kurX:0,mutu:1,benar:0,salah:0,kilat:[],laju:0,lulus:false};
 const bibitLv=()=>TINGKAT[Math.min(bibit.tingkat,TINGKAT.length-1)];
 const bibitRuang=()=>{
@@ -5494,7 +5633,7 @@ function bibitSortirMulai(){
   const L=bibitLv();
   bibit.fase='sortir';bibit.ft=0;
   bibit.baris=[];bibit.stok=bibitSusunBabak();bibit.antre=L.tray;
-  bibit.benar=0;bibit.salah=0;bibit.mutu=1;bibit.kilat=[];
+  bibit.benar=0;bibit.salah=0;bibit.mutu=1;bibit.kilat=[];bibit.kirim={};bibit.hadiah=0;
   bibit.laju=L.laju;bibit.kurX=Math.round(bibitRuang().W2*0.5);
   diveTombol('SORT');
   beep(620,.06,.045,'square');beep(880,.09,.045,'square',.06);
@@ -5544,6 +5683,7 @@ function bibitAfkir(it){
   const {sw}=bibitRuang();
   if(c.bad){
     c.tanda=1;bibit.benar++;
+    catatan.cacat[c.bad]=(catatan.cacat[c.bad]||0)+1;   // ikut tersimpan di akhir babak
     bibit.kilat.push({x:it.x+sw/2,y:0,t:0,ok:1});
     beep(700+bibit.benar*60,.05,.045,'square');
   }else{
@@ -5559,7 +5699,7 @@ function bibitUpdate(dt){
     return;
   }
   if(bibit.fase==='hasil'){
-    if(bibit.ft>=1.6)bibitKeluar();
+    if(bibit.ft>=(bibit.lulus?2.8:1.6))bibitKeluar();
     return;
   }
   if(bibit.fase!=='sortir')return;
@@ -5572,8 +5712,11 @@ function bibitUpdate(dt){
   for(const tr of bibit.baris){tr.x-=bibit.laju*dt;}
   const lewat=bibit.baris.filter(tr=>tr.x+tw<-2);
   for(const tr of lewat)
-    for(const c of tr.sel)
-      if(c.bad&&!c.diangkat&&!c.kosong)bibitSalah(6,0);    // yang sakit lolos: itu kesalahan juga
+    for(const c of tr.sel){
+      if(c.diangkat||c.kosong)continue;
+      if(c.bad)bibitSalah(6,0);                            // yang sakit lolos: itu kesalahan juga
+      else bibit.kirim[tr.sp.nm]=(bibit.kirim[tr.sp.nm]||0)+1;
+    }
   bibit.baris=bibit.baris.filter(tr=>tr.x+tw>=-2);
   for(const tr of bibit.baris)for(const c of tr.sel)if(c.tandaT>0)c.tandaT-=dt;
   /* tray berikutnya menyusul setelah yang terakhir cukup masuk */
@@ -5592,7 +5735,15 @@ function bibitUpdate(dt){
     /* Menang membuka tingkat berikutnya; kalah TIDAK menurunkannya. Yang ingin
        dihukum kecerobohan dalam satu babak, bukan keberanian mencoba yang
        lebih sulit - menurunkan tingkat membuat kekalahan dibayar dua kali. */
-    if(bibit.lulus)bibit.tingkat=Math.min(TINGKAT.length-1,bibit.tingkat+1);
+    if(bibit.lulus){
+      bibit.tingkat=Math.min(TINGKAT.length-1,bibit.tingkat+1);
+      bibit.hadiah=1;                                      // upah babak: satu bibit pohon untuk hutan terbakar
+      catatan.stok=Math.min(99,catatan.stok+bibit.hadiah);
+      catatan.babak++;catatan.mutu=Math.max(catatan.mutu,Math.round(bibit.mutu*100));
+      catatan.tingkat=bibit.tingkat;
+      for(const k in bibit.kirim)catatan.bibit[k]=(catatan.bibit[k]||0)+bibit.kirim[k];
+    }
+    catatanSimpan();
     bibit.fase='hasil';bibit.ft=0;
     if(bibit.lulus){beep(880,.06,.05);beep(1320,.09,.05,'square',.07);
                     beep(1760,.11,.04,'square',.15);}
@@ -5716,6 +5867,12 @@ function bibitDraw(g,t){
     else
       for(let i=0;i<S2*2;i++){P(g,'#ff6a4a',cxm-S2+i,cym-S2+i,4,4);
                               P(g,'#ff6a4a',cxm+S2-i,cym-S2+i,4,4);}
+    if(bibit.lulus){                                       // upahnya, sebesar yang muat di layar
+      const s='+'+bibit.hadiah+' BIBIT POHON', s2='UNTUK HUTAN TERBAKAR', k=Math.max(1,Math.min(3,Math.floor((W2-10)/textW(s))));
+      g.setTransform(k,0,0,k,Math.round((W2-textW(s)*k)/2),cym+Math.round(S2*1.5));
+      drawText(g,s,0,0,'#f6e6b8');g.setTransform(1,0,0,1,0,0);
+      drawText(g,s2,(W2-textW(s2))>>1,cym+Math.round(S2*1.5)+6*k+4,'#8fb894');
+    }
     g.globalAlpha=1;
   }
 }
@@ -5734,13 +5891,116 @@ function bibitKetuk(mx,my){
 }
 
 /* =========================================================================
+   BUKU LAPANGAN — ikan, bibit, dan hutan yang sedang dipulihkan
+   Halamannya HTML supaya hurufnya terbaca di ponsel; gambarnya diambil dari
+   sprite permainan yang sama, jadi isi buku tak pernah melenceng dari dunianya.
+   ========================================================================= */
+const buku=document.getElementById('buku'), btnBuku=document.getElementById('btnBuku');
+let bukuTab=0;
+const el=(tag,kls,isi)=>{const e=document.createElement(tag);if(kls)e.className=kls;
+  if(isi!==undefined)e.textContent=isi;return e;};
+function gambar(w,h,skala,cat,kls){                        // kanvas kecil yang diperbesar CSS
+  const c=el('canvas',kls);c.width=w;c.height=h;c.style.width=w*skala+'px';
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false;cat(g);return c;
+}
+const hitam=(g,w,h,warna)=>{g.globalCompositeOperation='source-atop';P(g,warna,0,0,w,h);g.globalCompositeOperation='source-over';};
+function baris(pig,nama,ket,angka,sub,belum){
+  const b=el('div','baris'+(belum?' belum':'')), t=el('div'), a=el('div','ang');
+  t.append(el('div','nm',nama),el('div','ds',ket));
+  if(angka!==''){a.append(el('b','',angka),document.createTextNode(sub));}
+  b.append(pig,t,a);return b;
+}
+function ikhtisar(...isi){                                 // pasangan [angka, keterangan]
+  const p=el('p','ikhtisar');
+  for(const [n,k] of isi){const s=el('span');s.append(el('b','',n),document.createTextNode(' '+k));p.append(s);}
+  return p;
+}
+function halIkan(){
+  const f=document.createDocumentFragment(), punya=IKAN.filter(s=>catatan.ikan[s.nm]);
+  const total=punya.reduce((n,s)=>n+catatan.ikan[s.nm].n,0);
+  f.append(ikhtisar([punya.length+' dari '+IKAN.length,'jenis tertangkap'],[total,'ekor seluruhnya']));
+  for(const sp of IKAN){
+    const v=catatan.ikan[sp.nm], d=(sp.dalam[0]+sp.dalam[1])/2;
+    const pig=gambar(26,16,4,g=>{drawIkan(g,13,8,sp,1,0);if(!v)hitam(g,26,16,'#173a4b');},'pig');
+    const di=d<.3?'Dekat permukaan':d<.5?'Air tengah':d<.7?'Air tengah sampai dalam':'Dasar kolam';
+    const watak=sp.malu>.6?'pemalu, jarang mau mendekat':sp.malu>.4?'agak hati-hati':'mudah terpancing';
+    f.append(v?baris(pig,sp.nm,di+', '+watak+'.',v.cm+' cm','rekor · '+v.n+' ekor')
+              :baris(pig,'BELUM DITEMUKAN',di+'.','','',true));
+  }
+  return f;
+}
+function halBibit(){
+  const f=document.createDocumentFragment(), tb=20;
+  f.append(ikhtisar([catatan.babak,'babak lulus'],[catatan.mutu+'%','mutu terbaik'],['LV'+(catatan.tingkat+1),'tingkat sortir']));
+  const semai=(sp,bad,w,h)=>g=>{
+    semaiBesar(g,w>>1,h-4,{bad,h:Math.round(tb*sp.tg),seed:0,sp,kosong:false,diangkat:false,tandaT:0},0,14);
+    P(g,'#5d3f2e',(w>>1)-6,h-4,13,1);P(g,'#33201a',(w>>1)-6,h-3,13,2);};
+  const petak=(judul,isi)=>{                               // deret kotak: gambar, nama, jumlah
+    f.append(el('h3','',judul));
+    const k=el('div','petak');
+    for(const [sp,bad,nm,n] of isi){
+      const d=el('div',n?'':'belum');
+      d.append(gambar(28,36,2,g=>{semai(sp,bad,28,36)(g);if(!n)hitam(g,28,36,'#a8946a');},'pig tanah'),
+               el('div','nm',nm),el('div','ds',n?String(n):'belum ada'));
+      k.append(d);}
+    f.append(k);};
+  petak('BIBIT SEHAT YANG LOLOS SORTIR',BENIH.map(s=>[s,'',s.nm,catatan.bibit[s.nm]||0]));
+  petak('BIBIT SAKIT YANG SUDAH DIKENALI',CACAT.map(c=>[BENIH[0],c,catatan.cacat[c]?CACAT_NM[c]:'???',catatan.cacat[c]||0]));
+  return f;
+}
+function halHutan(){
+  apiPeriksa();
+  const f=document.createDocumentFragment(), p=Math.round(pulih()*100);
+  const tn=LUBANG_DI.filter((_,i)=>tahapLubang(i)).length, dw=LUBANG_DI.filter((_,i)=>tahapLubang(i)===4).length;
+  f.append(ikhtisar([p+'%','pulih'],[tn+' dari '+LUBANG_DI.length,'lubang ditanami'],[dw,'pohon dewasa'],[catatan.stok,'bibit pohon di tangan']));
+  const b=el('div','bilah'), i=el('i');i.style.width=p+'%';b.append(i);f.append(b);
+  segarkanHutan();syncFloorBG(3);
+  const c=el('canvas','peta');c.width=W;c.height=H;
+  const g=c.getContext('2d');g.drawImage(bg4,0,0);
+  FURNS[3].slice().sort((a,b)=>a.baseY-b.baseY).forEach(q=>g.drawImage(q.canvas,q.px,q.py));
+  f.append(c);
+  f.append(el('p','catatan',tn>=LUBANG_DI.length?(dw>=LUBANG_DI.length?'Semua pohon sudah dewasa. Asapnya hilang.':'Semua lubang terisi. Tinggal menunggu pohonnya dewasa.')
+    :'Setiap babak sortir yang lulus memberi satu bibit pohon. Tanam di lubang bertanda ajir di hutan. Dari tunas sampai dewasa butuh satu hari.'));
+  if(tn<LUBANG_DI.length)f.append(el('p','catatan',(tn?'Selama masih ada lubang kosong, api bisa kembali: peluangnya sekarang '+Math.round(peluangApi()*100)+'% setiap 6 jam. '
+    :'Selama masih ada lubang kosong, api bisa kembali dan membakar pohon yang sudah ditanam. ')+'Kalau ke-24 lubang terisi, hutannya aman.'));
+  else f.append(el('p','catatan','Semua lubang terisi, jadi api tidak bisa kembali.'));
+  if(catatan.hangus)f.append(el('p','catatan',catatan.hangus+' pohon pernah terbakar lagi.'));
+  return f;
+}
+function bukuTampil(n){
+  bukuTab=n;
+  buku.querySelectorAll('.tab').forEach((t,i)=>t.setAttribute('aria-selected',i===n));
+  const h=buku.querySelector('.hal');
+  h.replaceChildren([halIkan,halBibit,halHutan][n]());h.scrollTop=0;
+  h.append(el('p','catatan',catatanAman?'Catatan ini tersimpan di perangkat ini saja.'
+    :'Peramban ini menolak menyimpan data, jadi catatannya hilang saat halaman ditutup.'));
+}
+function bukuBuka(on){
+  if(on&&(dive.on||bibit.on||fade.on))return;
+  if(buku.classList.contains('open')===on)return;
+  buku.classList.toggle('open',on);
+  if(on){toggleMenu(false);keys.clear();player.path=null;bukuTampil(bukuTab);buku.querySelector('.hal').focus({preventScroll:true});}
+  else btnBuku.blur();
+  beep(on?660:440,.05,.04);
+}
+buku.querySelectorAll('.tab').forEach((t,i)=>t.addEventListener('click',()=>{bukuTampil(i);beep(560,.04,.03);}));
+buku.querySelector('.tutup').addEventListener('click',()=>bukuBuka(false));
+buku.addEventListener('click',e=>{if(e.target===buku)bukuBuka(false);});
+btnBuku.addEventListener('click',()=>bukuBuka(true));
+gbr(btnBuku.querySelector('canvas').getContext('2d'),0,0,['.kkkkkkkkk.','kaaaaaaaapk','kabbbbbbapk','kabyyyybapk','kabbbbbbapk','kabyyybbapk','kabbbbbbapk','kaaaaaaaapk','kcccccccppk','kppppppppk.','.kkkkkkkk..'],
+  {k:'#1c0f0a',a:'#a0522e',b:'#b9683e',y:'#f4d592',c:'#7a3a20',p:'#e6d8b2'});
+
+/* =========================================================================
    INPUT
    ========================================================================= */
 addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     if(bibit.on){bibitKeluar();return;}
     if(dive.on){diveSelesai(null,'DIGULUNG');return;}
+    if(buku.classList.contains('open')){bukuBuka(false);return;}
     toggleMenu(false);return;}
+  if((e.key==='b'||e.key==='B')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){bukuBuka(!buku.classList.contains('open'));return;}
+  if(buku.classList.contains('open'))return;
   if(e.key==='m'||e.key==='M'){toggleMenu(!menu.classList.contains('open'));return;}
   if(menu.classList.contains('open'))return;
   /* Di layar pembibitan hanya ada dua perintah: geser kursor, dan afkir.
@@ -5861,6 +6121,8 @@ cv.addEventListener('pointerdown',e=>{
   if(floor===2&&tx>=OUT_DOOR.x&&tx<OUT_DOOR.x+OUT_DOOR.w&&ty>=OUT_DOOR.y&&ty<=OUT_DOOR.y+2){
     if(activeTool&&activeTool.isPortal){startTravel(activeTool.to,activeTool.spawn);return;}
     goToPortal(DOOR_IN,OUT_DOOR,1);beep(440,.04,.03);return;}
+  if(floor===3){const L=LUBANG.find(q=>q.rect.x===tx&&(q.rect.y===ty||q.rect.y===ty+1));   // lubang tanam
+    if(L){if(activeTool===L)openTool(L);else{goToTool(L);beep(440,.04,.03);}return;}}
   /* kena furnitur tool (toleransi 1 tile utk label/overhang)? */
   for(const t of TOOLS){
     if((t.floor||0)!==floor)continue;
@@ -5947,6 +6209,8 @@ function update(dt){
   if(pet.floor===floor)petUpdate(dt);                          // anak dino: ikut ke mana pun ia dibawa
   if(floor===0){botUpdate(dt);droneUpdate(dt);}                // penghuni lt.1
   else if(floor===1)arcbotUpdate(dt);                          // robot arsiparis lt.2
+  else if(floor===3&&(hutanCek+=dt)>2){hutanCek=0;
+    apiPeriksa();if(segarkanHutan())syncFloorBG(3);apiPertunjukkan(0);}   // tumbuh di depan mata
   /* area luar (2): kehidupan lewat anims (kilau air, kupu-kupu, burung) — tanpa update khusus */
   if(music.on){music.visT+=dt;const beat=60/TRACKS[music.track].bpm;   // pet ikut goyang tiap ketukan
     if(music.visT>=beat){music.visT-=beat;if(pet.hopT<=0)pet.hopT=.4;}}
@@ -6102,7 +6366,8 @@ function render(t){
   /* overlay animasi furnitur (layar, api, dll) */
   for(const a of anims)a.fn(cx,t);
   if(floor===2)drawRain(cx,t);                      // gerimis musiman, di depan semua objek
-  if(floor===3)drawAsap(cx,t);                      // asap & abu, menutupi semuanya
+  if(floor===3){drawKupu(cx,t);drawApi(cx,t);drawAsap(cx,t);   // asap & abu, menutupi semuanya
+    drawTanamFx(cx,t);labelLubang(cx);drawApiKabar(cx,t);}
   /* penanda zona aktif: panah kecil di atas kepala */
   if(activeTool){
     const jpNow=player.jumpT>0?Math.sin(Math.PI*(1-player.jumpT/JUMP_DUR))*10:0;
@@ -6172,10 +6437,10 @@ function lukaBakar(g,k){
 }
 /* Semak hangus: gumpal yang sama dengan tajuk pohon, dengan nada arang.
    Tubuhnya menutup petak padat apa adanya, tapi siluetnya tak lagi persegi. */
-function semakArang(){
+function semakGumpal(saring){                               // letak gumpalnya; saring = petak yang diikutkan
   const gp=[];
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
-    if(MAP4[ty][tx]!=='#'||(tx===0&&ty===BURN_GATE.y))continue;
+    if(MAP4[ty][tx]!=='#'||(tx===0&&ty===BURN_GATE.y)||(saring&&!saring(tx,ty)))continue;
     const a=n=>_acak(tx,ty,n);
     if(tx===0||tx===COLS-1||ty<2||ty===ROWS-1){             // rimba tepi: besar-kecil tak beraturan
       const dalam=ty===0||ty===ROWS-1&&tx%2?-0.30:-0.12;
@@ -6184,7 +6449,10 @@ function semakArang(){
     }else for(let i=0;i<4;i++)
       gp.push({x:tx*T+2+i*4+a(i)*3,y:ty*T+4+(i%2)*5+a(i+5)*3,r:4.6+a(i+9)*2.6,k:-0.10-a(i+13)*0.18,s:tx*5+ty+i});
   }
-  const c=gumpalDaun(W,H,gp,NADA_ARANG,0.10,1), g=c.getContext('2d');
+  return gp;
+}
+function semakArang(){
+  const c=gumpalDaun(W,H,semakGumpal(),NADA_ARANG,0.10,1), g=c.getContext('2d');
   /* ranting telanjang: tiap satu menyerong naik lalu bercabang. Inilah yang
      membedakan semak terbakar dari bongkahan batu. */
   const ranting=(x,y,tg,ar)=>{
@@ -6207,12 +6475,168 @@ function semakArang(){
   }
   return c;
 }
+/* --- PEMULIHAN -----------------------------------------------------------
+   Tiap pohon yang ditanam menghijaukan tanah di sekelilingnya; makin tua makin
+   luas. HIJAU = peta 0/1 seukuran latar, dihitung ulang hanya kalau tahap salah
+   satu pohon atau musimnya berubah. Rumput, semak, bara, dan asap semuanya
+   membaca peta yang sama, jadi pulihnya merambat dari pohon ke luar. */
+const JANGKAU=[0,19,30,42,54];
+let HIJAU=null, hijauKunci='', semakHijau=null;
+const kunciHutan=()=>LUBANG_DI.map((_,i)=>tahapLubang(i)).join('')+'|'+season;
+const hijauDi=(x,y)=>!!HIJAU&&x>=0&&y>=0&&x<W&&y<H&&HIJAU[(y|0)*W+(x|0)]===1;
+function hitungHijau(){
+  const k=kunciHutan();if(k===hijauKunci)return;
+  hijauKunci=k;semakHijau=null;
+  HIJAU=new Uint8Array(W*H);
+  if(pulih()>=1){HIJAU.fill(1);return;}
+  LUBANG_DI.forEach(([tx,ty],i)=>{
+    const r=JANGKAU[tahapLubang(i)];if(!r)return;
+    const x0=tx*T+8,y0=ty*T+11,R=Math.ceil(r*1.3);
+    for(let y=Math.max(0,y0-R);y<Math.min(H,y0+R);y++)for(let x=Math.max(0,x0-R);x<Math.min(W,x0+R);x++)
+      if(!HIJAU[y*W+x]&&Math.hypot(x-x0,(y-y0)*1.2)<r*(0.72+0.5*derau(x,y,10,71)))HIJAU[y*W+x]=1;
+  });
+}
+function hamparanHijau(g,N){                                // rumput baru; tepinya lumut gelap
+  const tepi=campur(N[0],NADA_ABU[1],.55);
+  for(let y=0;y<H;y++)for(let x=0;x<W;){
+    if(!HIJAU[y*W+x]){x++;continue;}
+    const n=RUMPUT[y*W+x], pinggir=q=>!hijauDi(q-2,y)||!hijauDi(q+2,y)||!hijauDi(q,y-2)||!hijauDi(q,y+2);
+    const p=pinggir(x)&&x>1&&x<W-2&&y>1&&y<H-2;let e=x+1;
+    while(e<W&&HIJAU[y*W+e]&&RUMPUT[y*W+e]===n&&(pinggir(e)&&e>1&&e<W-2&&y>1&&y<H-2)===p)e++;
+    P(g,p?tepi:N[n],x,y,e-x,1);x=e;
+  }
+}
+/* --- pohon tanaman ulang: satu kanvas per lubang, dicat ulang saat bertumbuh --- */
+const TUNAS_W={o:'#25451c',d:'#3a6e2c',m:'#57963c',l:'#86c456',h:'#bfe884',k:'#5d4630',b:'#c9a45e',B:'#8a6a34',t:'#3b2a20',T:'#5e4636',u:'#7b604a'};
+const LUBANG_ART=[
+  ['.........b......','.........bB.....','.........bB.....','.........bB.....','.........bB.....','.........bB.....','...uuuuuubBu....','..uTTTTTTbBTu...','.uTtttttttttTu..','.uTttttttttttT..','..uTttttttttT...','...uTTTTTTTT....'],
+  ['.........b......','.........bB.....','....hl...bB.....','...hlmd..bB.....','....lmdh.bB.....','.....dhlmbB.....','......klmbB.....','..uuuukuubBu....','.uTTTTkTTTTTu...','uTTuTTTTTuTTTu..','.TTTTTTuTTTTT...','...TTTTTTTT.....'],
+];
+function catLubang(f,L,s=tahapLubang(L.i)){
+  const c=f.canvas, J=L.jenis;
+  const [w,h]=s<2?[16,16]:s===2?[16,30]:s===3?[Math.round(J.w*0.72/2)*2,Math.round(J.h*0.74)]:[J.w,J.h];
+  c.width=w;c.height=h;const g=c.getContext('2d');
+  if(s<2){P(g,'rgba(8,6,5,.40)',2,14,13,2);gbr(g,0,3,LUBANG_ART[s],TUNAS_W);outlineSilhouette(g,w,h,0.5,[24,20,16]);}
+  else{treePaint(L.i*3+5,{trunk:s===2?8:s===3?11:14})(g,w,h);tepiPohon(g,w,h);}
+  f.px=L.rect.x*T+8-(w>>1);f.py=(L.rect.y+1)*T-h;f.oy=h-T;f.tahap=s;
+}
+const lubangF=LUBANG.map(L=>({rect:L.rect,canvas:document.createElement('canvas'),baseY:(L.rect.y+1)*T,px:0,py:0,oy:0,tahap:-1,L}));
+let hutanKunci='';
+function segarkanHutan(){                                   // dipanggil saat masuk hutan & berkala di dalamnya
+  const k=kunciHutan();if(k===hutanKunci)return false;
+  hutanKunci=k;for(const f of lubangF)catLubang(f,f.L);
+  bgDirty[3]=true;
+  const p=Math.round(pulih()*100);
+  GATE_BURN.desc=p>=100?'Sudah hijau kembali':p?'Bekas kebakaran · '+p+'% pulih':'Bekas kebakaran · berkabut asap';
+  return true;
+}
+FURNS[3].push(...lubangF);
+/* --- pohon tersambar: menyala, menghitam dari bawah, lalu rubuh jadi abu --- */
+const API_DUR=5200, apiFx=[];
+let apiKabar=null;
+function apiPertunjukkan(tunda){                            // pindahkan yang tertunda ke layar
+  if(!apiTunda.length)return;
+  const t0=performance.now()+tunda;
+  apiKabar={n:apiTunda.length,t0};
+  apiTunda.splice(0).forEach((q,k)=>{
+    const f={canvas:document.createElement('canvas'),px:0,py:0,oy:0};catLubang(f,LUBANG[q.i],q.s);
+    const h=document.createElement('canvas');h.width=f.canvas.width;h.height=f.canvas.height;     // kembaran hangusnya
+    const g=h.getContext('2d');g.drawImage(f.canvas,0,0);g.globalCompositeOperation='source-atop';P(g,'rgba(18,13,11,.86)',0,0,h.width,h.height);
+    const d=f.canvas.getContext('2d').getImageData(0,0,h.width,h.height).data, kol=[];             // batas atas-bawah siluet tiap kolom
+    for(let x=0;x<h.width;x++){let a=-1,b=-1;for(let y=0;y<h.height;y++)if(d[(y*h.width+x)*4+3]>200){if(a<0)a=y;b=y;}if(a>=0)kol.push([x,a,b]);}
+    apiFx.push({...f,hangus:h,kol,L:LUBANG[q.i],t0:t0+k*500});
+  });
+  beep(140,.4,.05,'sawtooth',tunda/1000);beep(95,.5,.05,'sawtooth',tunda/1000+.15);
+}
+function drawApi(g,t){
+  for(let j=apiFx.length-1;j>=0;j--){
+    const f=apiFx[j], k=(t-f.t0)/API_DUR, w=f.canvas.width, h=f.canvas.height;
+    if(k>=1){apiFx.splice(j,1);continue;}
+    const naik=Math.max(0,Math.min(1,k/0.55)), sisa=k<0.72?1:Math.max(0,1-(k-0.72)/0.28), bts=Math.round(h*(1-naik));
+    g.globalAlpha=sisa;
+    if(bts>0)g.drawImage(f.canvas,0,0,w,bts,f.px,f.py,w,bts);
+    if(bts<h)g.drawImage(f.hangus,0,bts,w,h-bts,f.px,f.py+bts,w,h-bts);
+    if(k>0){
+      const kuat=Math.min(1,k*7)*(k<0.72?1:sisa);
+      g.globalAlpha=0.75*kuat;g.drawImage(BARA_GLOW,f.px+w/2-34,f.py+h-62,68,68);
+      g.globalAlpha=kuat;
+      for(const [mundur,bsr] of [[20,.7],[4,1]])           // dua garis api: sisa di belakang, dan muka api yang memanjat
+        for(const [x,a,b] of f.kol){
+          const dasar=Math.max(a+3,Math.min(b,bts+mundur));
+          const tg=Math.max(2,Math.round(bsr*(5+3*Math.sin(x*.9+t/130)+2.5*Math.sin(x*2.1-t/85)+1.5*Math.sin(x*.35+t/210))));
+          P(g,'#b8371a',f.px+x,f.py+dasar-tg,1,tg+1);
+          if(tg>3)P(g,'#ee7a2a',f.px+x,f.py+dasar-tg+2,1,tg-1);
+          if(tg>6)P(g,'#ffd27a',f.px+x,f.py+dasar-tg+5,1,tg-5);}
+      for(let i=0;i<6;i++){const q=(t/1400+i/6)%1;         // percik naik
+        g.globalAlpha=(1-q)*kuat;P(g,'#ffb04a',Math.round(f.px+w/2+Math.sin(i*2.4+t/300)*(4+q*12)),Math.round(f.py+h-10-q*46),1,1);}
+    }
+    g.globalAlpha=1;
+  }
+}
+function drawApiKabar(g,t){                                 // pemberitahuan di tepi atas layar
+  if(!apiKabar)return;
+  const u=t-apiKabar.t0;if(u<0)return;if(u>7000){apiKabar=null;return;}
+  const b=[apiKabar.n+' POHON TERBAKAR','ISI SEMUA LUBANG AGAR AMAN'], w=Math.min(cv.width-4,Math.max(...b.map(textW))+8);
+  g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=Math.min(1,u/250,(7000-u)/500);
+  const x=(cv.width-w)>>1, y=cv.width<200?22:5;
+  P(g,'rgba(24,10,8,.92)',x,y,w,18);P(g,'#e0552f',x,y+17,w,1);
+  if(textW(b[1])>w-4)b[1]='ISI SEMUA LUBANG';
+  b.forEach((s,i)=>drawText(g,s,(cv.width-textW(s))>>1,y+3+i*7,i?'#d9c4b0':'#ff9a5a'));
+  g.restore();
+}
+let tanamFx=null, hutanCek=0;
+function tanamBibit(L){
+  if(tahapLubang(L.i)){beep(520,.05,.035,'sine');return;}
+  if(!catatan.stok){beep(200,.12,.045,'sine');return;}
+  apiPeriksa();                                             // jatah undian dihitung sebelum pohon ini ada
+  catatan.stok--;catatan.tanam[L.i]=Date.now();
+  for(let i=0;i<LUBANG_DI.length;i++)if(!catatan.tanam[i])catatan.tanam[i]=0;     // tanpa lubang kosong di larik
+  catatanSimpan();
+  const fx=L.rect.x*T+8-player.x, fy=L.rect.y*T+10-player.y;
+  player.dir=Math.abs(fx)>Math.abs(fy)?(fx>0?'right':'left'):(fy>0?'down':'up');
+  tanamFx={x:L.rect.x*T+8,y:L.rect.y*T+11,t0:performance.now()};
+  segarkanHutan();syncFloorBG(3);
+  activeTool=null;lastZone=null;                            // pesan banner ditulis ulang
+  beep(392,.08,.05,'sine');beep(523,.08,.05,'sine',.08);beep(784,.16,.05,'sine',.16);
+}
+function drawTanamFx(g,t){
+  if(!tanamFx)return;
+  const k=(t-tanamFx.t0)/1100;if(k>=1){tanamFx=null;return;}
+  if(k<0)return;
+  for(let i=0;i<18;i++){const a=i/18*6.283+i*.3, r=(6+(i%4)*5)*Math.sqrt(k)*1.5;     // daun menyebar lalu jatuh
+    g.globalAlpha=(1-k)*.95;
+    P(g,['#bfe884','#86c456','#57963c','#f6e6b8'][i%4],Math.round(tanamFx.x+Math.cos(a)*r),Math.round(tanamFx.y-6+Math.sin(a)*r*.6-10*k*(1-k)*2+k*8),i%3?1:2,1);}
+  g.globalAlpha=1;
+}
+/* keterangan kecil di atas lubang yang didekati: di ponsel banner tak tampil */
+function labelLubang(g){
+  const L=activeTool;if(!L||!L.isTanam||floor!==3)return;
+  const f=lubangF[L.i], s=f.tahap;
+  const b=s?[L.jenis.nm,TAHAP_NM[s]]:catatan.stok?['TANAM','SISA '+catatan.stok]:['BIBIT HABIS'];
+  const w=Math.max(...b.map(textW))+6, h=b.length*7+3;
+  const kx=Math.round(cam.x), x=Math.max(kx+2,Math.min(kx+cv.width-w-2,L.rect.x*T+8-(w>>1))), y=Math.max(Math.round(cam.y)+2,L.rect.y*T-(s>2?12:s===2?24:8)-h);
+  P(g,'rgba(6,12,10,.88)',x,y,w,h);P(g,L.color,x,y+h-1,w,1);
+  b.forEach((q,i)=>drawText(g,q,x+((w-textW(q))>>1),y+2+i*7,i?'#b9c8b4':L.color));
+}
+function drawKupu(g,t){                                     // kupu-kupu kembali seiring pulihnya hutan
+  const n=Math.floor(pulih()*9);
+  for(let i=0;i<n;i++){
+    const f=lubangF[(i*5+2)%lubangF.length];if(f.tahap<1)continue;
+    const x=Math.round(f.L.rect.x*T+8+Math.sin(t/1300+i*2.1)*17+Math.sin(t/410+i)*3),
+          y=Math.round(f.L.rect.y*T+2+Math.cos(t/1700+i*1.3)*10), buka=Math.floor(t/130+i)%2;
+    const c=['#f6e6b8','#f0a24a','#8fd0ee'][i%3];
+    P(g,c,x-1-buka,y-buka,1+buka,1+buka);P(g,c,x+1,y-buka,1+buka,1+buka);P(g,'#2a2018',x,y-1,1,2);
+  }
+}
 function buildBG4(){
   const g=bg4c;
   hamparan(g,ABU,NADA_ABU,0,0,W,H);                        // dasar abu, bercak besar tanpa kisi
   /* Luka bakar dicat SEBELUM jalur: dulu sesudahnya, sehingga ia menelan
      jalur — padahal jalur itu satu-satunya penunjuk arah di bawah asap. */
   BURN_SCAR.forEach(k=>lukaBakar(g,k));
+  hitungHijau();
+  const SS=SN(), NH=nadaRumput(SS);
+  hamparanHijau(g,NH);
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     const px=tx*T,py=ty*T,r=rnd(tx,ty),cell=MAP4[ty][tx];
     if(tx===0&&ty===BURN_GATE.y){                          // mulut jalur, sisi hutan
@@ -6244,7 +6668,9 @@ function buildBG4(){
       /* abu menjorok ke bibir jalur, per rumpun 3 piksel — cara yang sama
          dengan rumput di area luar; belokannya tetap siku */
       const nz=(a,b)=>[1,1,2,1,2][Math.floor(_acak(Math.floor(a/3),b,19)*5)];
-      const abu=(x,y)=>P(g,NADA_ABU[ABU[y*W+x]],x,y);
+      const subur=hijauDi(px+8,py+8);
+      if(subur)P(g,'rgba(120,78,40,.34)',px,py,T,T);       // jalurnya kembali jadi tanah
+      const abu=(x,y)=>P(g,hijauDi(x,y)?NH[RUMPUT[y*W+x]]:NADA_ABU[ABU[y*W+x]],x,y);
       const BP=(x,y)=>BURN_PATH.has(x+','+y);
       for(let i=0;i<T;i++){
         if(!BP(tx-1,ty)&&tx>1){const n=nz(py+i,tx);P(g,'#3f3832',px+n,py+i);for(let j=0;j<n;j++)abu(px+j,py+i);}
@@ -6252,6 +6678,10 @@ function buildBG4(){
         if(!BP(tx,ty-1)){const n=nz(px+i,ty+200);P(g,'#332d28',px+i,py+n);for(let j=0;j<n;j++)abu(px+i,py+j);}
         if(!BP(tx,ty+1)){const n=nz(px+i,ty+300);P(g,'#75695e',px+i,py+T-1-n);for(let j=0;j<n;j++)abu(px+i,py+T-1-j);}
       }
+    }else if(hijauDi(px+8,py+8)){                           // sudah menghijau: rumpun & bunga liar
+      const a=_acak(tx,ty,151),bx=px+3+Math.floor(_acak(tx,ty,152)*9),by=py+5+Math.floor(_acak(tx,ty,153)*7);
+      if(a<0.34){P(g,SS.dots[1],bx,by,1,3);P(g,SS.dots[2],bx+2,by-1,1,4);P(g,SS.dots[1],bx+4,by+1,1,2);}
+      else if(a<0.50){P(g,SS.dots[0],bx+1,by+1,1,3);P(g,['#f6e6b8','#e8a0b4','#f2c14e'][Math.floor(a*97)%3],bx,by,3,1);P(g,'#fffaf0',bx+1,by,1,1);}
     }else{
       /* Tanah bekas bakar — BUTIRAN HALUS saja, tak satu pun sebesar petak.
          Satu hiasan seukuran petak, diulang tiap petak, selalu berderet jadi
@@ -6276,6 +6706,10 @@ function buildBG4(){
   P(g,'rgba(8,6,5,.55)',(COLS-1)*T,2*T,T,H);
   g.globalAlpha=0.45;g.drawImage(gradeBayang(SEMAK_ARANG),3,3);g.globalAlpha=1; // bayangannya jatuh kanan-bawah
   g.drawImage(SEMAK_ARANG,0,0);
+  if(HIJAU.includes(1)){                                   // semak yang terjangkau bertunas lagi
+    if(!semakHijau)semakHijau=gumpalDaun(W,H,semakGumpal((x,y)=>hijauDi(x*T+8,y*T+8)),nadaDaun(SS),0.15,0.25);
+    g.drawImage(semakHijau,0,0);
+  }
   /* --- batang rebah: silinder arang, punggungnya menangkap cahaya --- */
   for(const l of BURN_LOGS){
     const px=l.x*T, py=l.y*T+5, w=l.pjg*T;
@@ -6296,6 +6730,8 @@ function buildBG4(){
     P(g,N[3],px+(w>>1),py-5,3,6);P(g,N[0],px+(w>>1),py-5,1,5);P(g,N[4],px+(w>>1)+2,py-4,1,5);   // pangkal dahan
     P(g,N[4],px,py,5,9);P(g,N[1],px,py+1,4,7);P(g,N[0],px+1,py+1,2,1);   // muka potongan + lingkar tahun
     P(g,N[0],px,py+2,1,5);P(g,N[3],px+1,py+3,2,3);P(g,N[1],px+1,py+4,1,1);
+    if(hijauDi(px+w/2,py+4))for(let i=5;i<w-6;i+=5+(i%3)){  // lumut di punggungnya
+      P(g,SS.dots[1],px+i,py-1,5,2);P(g,SS.dots[3],px+i+1,py-1,2,1);P(g,SS.dots[0],px+i+1,py+1,2,1);}
   }
   /* --- batang berdiri & tunggul --- */
   for(const b of BURN_TREES){
@@ -6313,7 +6749,7 @@ function buildBG4(){
         P(g,'#5a4a3d',px-kr+dx,yy,1,1);P(g,'#392e26',px-kr+1+dx,yy,1,1);   // sisi kena cahaya
         P(g,'#0c0908',px-kr+lb-1+dx,yy,1,1);
         if((k*5+b.s)%11===0)P(g,'#0c0908',px-1+dx,yy,2,1); // retak sisik arang
-        if(b.s%3===0&&k>5&&k<17&&(k%5)<3)                  // sisa bara di celah kulit
+        if(b.s%3===0&&k>5&&k<17&&(k%5)<3&&!hijauDi(px,py-3))                  // sisa bara di celah kulit
           P(g,k%5===1?'#f0923c':'#a8431a',px+((k*3)%2)+dx,yy,1,1);
       }
       P(g,'#2d241e',px-5,py-1,3,1);P(g,'#14100d',px+4,py-1,2,1);   // akar menjulur
@@ -6349,10 +6785,17 @@ function buildBG4(){
       P(g,N[2],px+5,py-12,1,4);P(g,N[1],px+4,py-12,1,2);          // serpihan patah
       P(g,N[3],px-7,py-1,3,1);P(g,N[2],px-7,py-1,2,1);P(g,N[4],px+5,py-1,3,1);   // akar
     }
+    if(hijauDi(px,py-3)){                                  // trubusan: daun baru di batang yang kelihatan mati
+      const h=30+((b.s*7)%14), mr=b.mr||0, ms=k=>Math.round(mr*(k/h)*(k/h));
+      const tajuk=b.tgg?[[ms(h),h-1,8],[ms(h*.7)-6,h*.68,5.5],[ms(h*.6)+6,h*.56,5.5]]:[[4,11,5],[-3,10,4]];
+      const gp=tajuk.map(([x,k,r],i)=>({x:24+x,y:50-k,r,s:b.s+i}));
+      g.drawImage(gumpalDaun(48,56,gp,nadaDaun(SS),0.4),px-24,py-50);
+    }
   }
   /* --- kawah bara: bagian GELAPNYA saja; pendarnya hidup per bingkai --- */
   for(const e of BURN_EMBER){
     const px=e.x*T+8, py=e.y*T+9;
+    if(hijauDi(px,py))continue;                            // baranya padam, cekungannya tertutup rumput
     gbr(g,px-7,py-5,['...aaaaaaa....','.aabbbbbbbaa..','abbddcddcdbba.','abdcrdcrrcddb.','bbcrOrrOrcdbb.','bbdcrrdcrdcbb.','.bbdcddcddbb..','..kbbbbbbbk...','....kkkkk.....'],
       {a:'#7a6b5c',b:'#4c4138',c:'#3a2c24',d:'#15100d',r:'#7a2f14',O:'#d9601f',k:'#1a1411'});   // cekungan abu berisi arang
   }
@@ -6367,6 +6810,7 @@ function buildBG4(){
 function drawBara(g,t){
   for(let i=0;i<BURN_EMBER.length;i++){
     const e=BURN_EMBER[i];
+    if(hijauDi(e.x*T+8,e.y*T+9))continue;
     const d=0.55+0.45*Math.sin(t/(520+i*90)+i*1.7);        // tiap bara berdenyut sendiri
     g.globalAlpha=(0.22+0.3*d).toFixed(3)*1;
     g.drawImage(BARA_GLOW,e.x*T+8-20,e.y*T+9-20);
@@ -6383,22 +6827,23 @@ function drawAsap(g,t){
      yang diminta hutan PENUH kabut asap. Dinaikkan, dan jumlah gumpalnya
      ditambah supaya lapisannya saling menimpa — asap tebal itu bertumpuk,
      bukan satu lapis yang lebih pekat. */
-  for(let i=0;i<32;i++){
+  const sisa=1-pulih(), tebal=0.35+0.65*sisa;               // makin hijau, makin sedikit & makin tipis
+  for(let i=0;i<Math.round(32*sisa);i++){
     const spr=ASAP[i%3];
     const laju=0.006+((i%5)*0.0035);                       // lapisan jauh lebih lambat
     const x=((i*131+t*laju)%(W+260))-130;
     const y=(i*37)%H + Math.sin(t/2600+i)*9;
-    g.globalAlpha=(0.17+0.10*((i%4)+1)/4).toFixed(3)*1;
+    g.globalAlpha=((0.17+0.10*((i%4)+1)/4)*tebal).toFixed(3)*1;
     g.drawImage(spr,x-spr.width/2,y-spr.height/2);
   }
   /* Kabut rendah: asap kebakaran menggantung paling tebal justru DI BAWAH,
      merayap di tanah. Gumpalnya dipipihkan supaya ia membentang mendatar,
      bukan membulat seperti kepulan di udara. */
-  for(let i=0;i<7;i++){
+  for(let i=0;i<Math.ceil(7*sisa);i++){
     const spr=ASAP[2], laju=0.004+((i%3)*0.0022);
     const x=((i*197+t*laju)%(W+300))-150;
     const y=H-26-((i*23)%46)+Math.sin(t/3400+i*1.4)*5;
-    g.globalAlpha=(0.14+0.05*(i%3)).toFixed(3)*1;
+    g.globalAlpha=((0.14+0.05*(i%3))*tebal).toFixed(3)*1;
     g.save();g.translate(x,y);g.scale(1.7,0.52);
     g.drawImage(spr,-spr.width/2,-spr.height/2);g.restore();
   }
@@ -6406,14 +6851,14 @@ function drawAsap(g,t){
   /* Abu berjatuhan: lebih lambat dan lebih melayang daripada gerimis, dan
      bergoyang menyamping — abu tidak jatuh lurus seperti air. */
   g.fillStyle='rgba(206,198,190,.30)';
-  for(let i=0;i<34;i++){
+  for(let i=0;i<Math.round(34*sisa);i++){
     const sp=0.09+((i*7)%5)*0.015;
     const y=(((i*89)+t*sp)%(H+20))-10;
     const x=((i*67)%W)+Math.round(Math.sin(t/900+i*1.3)*6);
     g.fillRect(x|0,y|0,1,1);
     if(i%3===0)g.fillRect((x+2)|0,(y+3)|0,1,1);
   }
-  g.fillStyle='rgba(96,70,50,.21)';g.fillRect(0,0,W,H);    // kerudung hangat menyatukan
+  g.fillStyle='rgba(96,70,50,'+(0.21*sisa).toFixed(3)+')';g.fillRect(0,0,W,H);    // kerudung hangat menyatukan
 }
 const bgBuild=[()=>buildBG(),()=>buildBG2(),()=>buildBG3(),()=>buildBG4()];
 const bgDirty=[false,false,false,false];
@@ -6516,6 +6961,7 @@ window.HQDBG={player,keys,cam,goToTool,TOOLS,S,ptile,SPR,pet,bot,ROOMS:()=>ROOMS
               BENIH,benihRona,semaiDaun,bibitTinggi,bibitLabel,_bl,
               semaiCat,semaiSprite,SEMAI_SPR,GOYANG,dindingGaris,MAP,
               MAP4,BURN_TREES,BURN_LOGS,BURN_EMBER,BURN_PATH,
+              catatan,LUBANG,LUBANG_DI,tahapLubang,pulih,segarkanHutan,tanamBibit,apiPeriksa,peluangApi,apiFx,ikanCatat,bukuBuka,bukuTampil,
               buildBG4,drawAsap,drawBara,BURN_SCAR,gradeHangus,ksaT,
               OUT_PATH,
               EAST_GATE,BURN_GATE,GATE_BURN,GATE_BACK,
