@@ -803,101 +803,199 @@ function drawSpaceWindows(g,list){
   }
 }
 
-/* --- PELAT LANTAI --------------------------------------------------------
-   Dulu keempat sisi tiap ubin digaris penuh terang-gelap ditambah empat
-   sekrup: kisinya lebih kontras daripada perabot yang berdiri di atasnya.
-   Sekarang natnya lirih, terangnya hanya sudut kiri-atas, dan nada tiap
-   pelat bergeser tipis — bidangnya terbaca logam, perabotnya yang maju. */
-function pelat(g,px,py,Z,tx,ty){
-  const v=_acak(tx,ty,41), dasar=v<0.22?campur(Z.base,Z.lo,0.16):v>0.80?campur(Z.base,Z.hi,0.13):Z.base;
+/* --- BAHAN LANTAI --------------------------------------------------------
+   Tiap ruang punya bahannya sendiri, jadi pindah ruang terasa di kaki:
+   batu di ruang kerja, papan di ruang rapat & lounge, beton di bengkel,
+   parket tulang ikan di dek arsip. Aturannya satu untuk semua: selisih nada
+   antar keping KECIL dan natnya lirih — lantai panggung, perabot pemainnya.
+   Nada diurut [nat, gelap, dasar, terang, sorot]. */
+const LANTAI={
+  batu :['#212833','#2a313d','#2d3541','#313946','#384151'],
+  aspal:['#1c212a','#242a34','#272d38','#2a313c','#303844'],
+  kayu :['#261f22','#30282b','#342b2e','#392f32','#41363a'],
+  beton:['#23252b','#2d2f36','#303239','#33363d','#3a3d45'],
+  parket:['#26222a','#2e2930','#312b32','#352f36','#3c363d'],
+};
+/* ubin persegi panjang bw x bh yang tak perlu kelipatan petak: tiap petak
+   hanya melukis bagian ubin yang jatuh di dalamnya. geser = susunan bata. */
+function ubin(g,px,py,N,bw,bh,ox,oy,geser=0){
+  const K=(c,x,y,w,h)=>{const a=Math.max(px,x),b=Math.max(py,y),r=Math.min(px+T,x+w),s=Math.min(py+T,y+h);if(r>a&&s>b)P(g,c,a,b,r-a,s-b);};
+  for(let j=Math.floor((py-oy)/bh);oy+j*bh<py+T;j++){
+    const sx=ox-(j&1?geser:0), y=oy+j*bh;
+    for(let i=Math.floor((px-sx)/bw);sx+i*bw<px+T;i++){
+      const x=sx+i*bw, v=_acak(i,j,41), d=v<.28?N[1]:v>.74?N[3]:N[2];
+      K(d,x,y,bw,bh);
+      K(campur(d,N[4],.55),x,y,bw-1,1);K(campur(d,N[4],.55),x,y,1,bh-1);   // bibir atas & kiri, lirih
+      K(N[0],x,y+bh-1,bw,1);K(N[0],x+bw-1,y,1,bh);                         // nat
+    }
+  }
+}
+/* papan memanjang: bilah 4 px, sambungan bergeser tiap baris */
+function papan(g,px,py,N,s=0){
+  for(let j=0;j<4;j++){
+    const y=py+j*4, k=y>>2, geser=Math.floor(_acak(k,s,61)*40);
+    for(let x=px;x<px+T;){
+      const n=Math.floor((x+geser)/40), akhir=Math.min(px+T,(n+1)*40-geser), v=_acak(n,k,62+s);
+      const d=v<.33?N[1]:v>.70?N[3]:N[2];
+      P(g,d,x,y,akhir-x,4);P(g,campur(d,N[4],.35),x,y,akhir-x,1);P(g,N[0],x,y+3,akhir-x,1);
+      if((n+1)*40-geser===akhir&&akhir<=px+T)P(g,N[0],akhir-1,y,1,4);
+      const sx=n*40-geser+6+Math.floor(v*14);                    // sehelai serat per papan
+      const a=Math.max(x,sx), b=Math.min(akhir-1,sx+9);if(b>a)P(g,campur(d,N[0],.38),a,y+2,b-a,1);
+      x=akhir;
+    }
+  }
+}
+/* parket tulang ikan 2:1 — berulang persis tiap 16 px, nadanya per bilah */
+function parket(g,px,py,N){
+  for(let v=py>>2;v<(py>>2)+4;v++)for(let u=px>>2;u<(px>>2)+4;u++){
+    const k=(((u-v)%4)+4)%4, x=u*4, y=v*4, rebah=k<2;
+    const bu=rebah?u-k:u, bv=rebah?v:v-(3-k), r=_acak(bu,bv,63);
+    const d=campur(rebah?N[2]:N[1],N[3],r*.65);
+    P(g,d,x,y,4,4);
+    if(rebah){P(g,campur(d,N[4],.30),x,y,4,1);P(g,N[0],x,y+3,4,1);if(k===1)P(g,N[0],x+3,y,1,4);}
+    else{P(g,campur(d,N[4],.22),x,y,1,4);P(g,N[0],x+3,y,1,4);if(k===2)P(g,N[0],x,y+3,4,1);}
+  }
+}
+/* pelat bordes: tapak pendek berselang arah, hanya di depan tungku */
+function bordes(g,px,py){
+  P(g,'#2e3139',px,py,T,T);
+  for(let j=0;j<2;j++)for(let i=0;i<2;i++){const x=px+2+i*8,y=py+3+j*8;
+    P(g,'#3f444f',x,y,4,1);P(g,'#24272e',x,y+1,4,1);            // tapak rebah
+    P(g,'#3f444f',x+5,y+2,1,4);P(g,'#24272e',x+6,y+2,1,4);}     // tapak tegak
+  P(g,'#3f444f',px,py,T,1);P(g,'#1d2026',px,py+T-1,T,1);P(g,'#1d2026',px+T-1,py,1,T);
+}
+/* --- DINDING -------------------------------------------------------------
+   Muka dinding cuma setinggi satu petak, jadi tiap barisnya dipakai: lis
+   mahkota, bidang berpanel, rel lampu, papan kaki. Bengkel memakai bata.
+   Nada: [mahkota, tepi terang, bidang, tepi gelap, celah]. */
+const DINDING={
+  L :['#8593ad','#566379','#3a4558','#293242','#171c27'],
+  C :['#7e8898','#515b6b','#363e4b','#272d38','#171b23'],
+  RT:['#8ba8a2','#4f6b6a','#334a4c','#253638','#152022'],
+  RB:['#8a8f9a','#5a5f6a','#5a3a34','#2a1f20','#161216'],
+  A :['#8a93ad','#4c5674','#323a54','#252b40','#141826'],
+};
+function mukaDinding(g,px,py,tx,jns,strip,br){
+  const N=DINDING[jns];
+  P(g,N[2],px,py,T,T);
+  if(jns==='RB'){                                                // bata bersusun setengah
+    P(g,N[3],px,py+3,T,8);
+    for(let b=0;b<3;b++)for(let x=px-(b&1?4:0);x<px+T;x+=8){
+      const a=Math.max(px,x), e=Math.min(px+T,x+7), c=['#5e3b34','#6a443a','#533430'][Math.floor(_acak(x>>2,py+b,71)*3)];
+      if(e<=a)continue;
+      const h=b===2?2:2;P(g,c,a,py+3+b*3,e-a,h);P(g,campur(c,'#c08a70',.30),a,py+3+b*3,e-a,1);}
+  }else{                                                         // panel cekung
+    P(g,campur(N[2],N[1],.28),px+2,py+4,T-4,6);
+    P(g,N[3],px+2,py+4,T-4,1);P(g,N[3],px+2,py+4,1,6);
+    P(g,N[1],px+2,py+9,T-4,1);P(g,N[1],px+T-3,py+4,1,6);
+    if(jns==='A'){P(g,'#6b4a34',px,py+8,T,3);P(g,'#8a6244',px,py+8,T,1);P(g,'#4a3224',px+7,py+9,1,2);P(g,'#4a3224',px+15,py+9,1,2);}  // lambris kayu
+  }
+  P(g,N[0],px,py,T,1);P(g,N[1],px,py+1,T,1);P(g,N[4],px,py+2,T,1);   // lis mahkota + bayangnya
+  P(g,N[4],px,py+T-6,T,1);
+  if(strip)P(g,`rgba(${strip.join(',')},${br})`,px,py+T-5,T,1);
+  else for(let x=0;x<T;x+=8){P(g,`rgba(226,182,70,${br})`,px+x,py+T-5,4,1);P(g,'#16161a',px+x+4,py+T-5,4,1);}
+  P(g,N[3],px,py+T-4,T,4);P(g,N[1],px,py+T-4,T,1);P(g,N[4],px,py+T-1,T,1);   // papan kaki
+}
+/* Puncak dinding dilihat dari atas: bidang gelap polos dengan bibir terang di
+   sepanjang sisi yang menghadap ruangan. Garis-garis mendatar lamanya
+   membuat seluruh luar ruangan terbaca sebagai kerai. */
+function puncakDinding(g,peta,tx,ty,dasar,bibir,sorot){
+  const px=tx*T,py=ty*T, sel=(x,y)=>x>=0&&y>=0&&x<COLS&&y<ROWS?peta[y][x]:'#';
+  const lt=(x,y)=>sel(x,y)==='.', muka=(x,y)=>sel(x,y)==='#'&&y+1<ROWS&&sel(x,y+1)==='.', buka=(x,y)=>lt(x,y)||muka(x,y);
   P(g,dasar,px,py,T,T);
-  P(g,campur(dasar,Z.lo,0.72),px,py+T-1,T,1);P(g,campur(dasar,Z.lo,0.72),px+T-1,py,1,T);  // nat
-  P(g,campur(dasar,Z.hi,0.30),px,py,T-1,1);P(g,campur(dasar,Z.hi,0.30),px,py,1,T-1);      // bibir
-  P(g,campur(dasar,Z.hi,0.62),px,py,6,1);P(g,campur(dasar,Z.hi,0.62),px,py,1,4);          // sudut kena cahaya
-  P(g,campur(dasar,Z.lo,0.30),px+1,py+T-2,T-2,1);                                         // bawah meredup
-  if(v>0.50&&v<0.62){P(g,campur(dasar,Z.hi,0.22),px+4,py+5,6,1);P(g,campur(dasar,Z.hi,0.22),px+6,py+7,5,1);} // gores poles
+  const ki=lt(tx-1,ty),ka=lt(tx+1,ty),at=lt(tx,ty-1),ba=buka(tx,ty+1), mki=muka(tx-1,ty), mka=muka(tx+1,ty);
+  if(ki||mki){P(g,bibir,px,py,3,T);P(g,sorot,px,py,1,T);}
+  if(ka||mka){P(g,bibir,px+T-3,py,3,T);P(g,sorot,px+T-1,py,1,T);}
+  if(at){P(g,bibir,px,py,T,3);P(g,sorot,px,py,T,1);}
+  if(ba){P(g,bibir,px,py+T-3,T,3);P(g,sorot,px,py+T-1,T,1);}
+  const pojok=(dx,dy,x,y)=>{if(buka(tx+dx,ty+dy)&&!buka(tx+dx,ty)&&!buka(tx,ty+dy)){
+    P(g,bibir,px+x,py+y,3,3);P(g,sorot,px+x+(dx>0?2:0),py+y+(dy>0?2:0),1,1);}};
+  pojok(-1,-1,0,0);pojok(1,-1,T-3,0);pojok(-1,1,0,T-3);pojok(1,1,T-3,T-3);
+}
+/* --- PERMADANI -----------------------------------------------------------
+   Rumbai di kedua ujung, pinggiran bermotif tumpal, garis emas, lalu bidang
+   bermotif batik: 'kawung' (empat kelopak) atau 'parang' (lereng miring).
+   Nada: [celah, bidang, motif, pinggir, motif pinggir, emas]. */
+function permadani(g,x,y,w,h,N,motif){
+  P(g,'rgba(0,0,0,.30)',x+1,y+h,w,2);
+  for(let j=1;j<h-1;j+=2){P(g,N[5],x-2,y+j,2,1);P(g,campur(N[5],N[0],.45),x+w,y+j,2,1);}   // rumbai
+  P(g,N[3],x,y,w,h);P(g,campur(N[3],N[5],.30),x,y,w,1);P(g,N[0],x,y+h-1,w,1);
+  const tb=h>30?6:4;                                             // tebal pinggiran
+  for(let i=x+3;i<x+w-4;i+=6)for(const [yy,b] of [[y+1,0],[y+h-tb+1,1]]){   // tumpal: segitiga berderet
+    if(tb<6){P(g,N[4],i,yy,3,1);P(g,N[4],i+1,yy+1,1,1);continue;}
+    P(g,N[4],i+(b?0:2),yy,b?5:1,1);P(g,N[4],i+1,yy+1,3,1);P(g,N[4],i+(b?2:0),yy+2,b?1:5,1);}
+  if(tb>4)for(let j=y+8;j<y+h-9;j+=6)for(const xx of [x+1,x+w-4]){P(g,N[4],xx+1,j,1,5);P(g,N[4],xx,j+1,3,3);}
+  P(g,N[5],x+tb-1,y+tb-1,w-tb*2+2,1);P(g,N[5],x+tb-1,y+h-tb,w-tb*2+2,1);
+  P(g,N[5],x+tb-1,y+tb-1,1,h-tb*2+2);P(g,N[5],x+w-tb,y+tb-1,1,h-tb*2+2);
+  const fx=x+tb,fy=y+tb,fw=w-tb*2,fh=h-tb*2;
+  P(g,N[1],fx,fy,fw,fh);
+  g.save();g.beginPath();g.rect(fx,fy,fw,fh);g.clip();
+  if(motif==='kawung'){
+    const ox=fx+((fw%10)>>1)-5, oy=fy+((fh%10)>>1)-5;
+    for(let b=0;b*10<fh+10;b++)for(let a=0;a*10<fw+10;a++){const cx0=ox+a*10+5,cy0=oy+b*10+5;
+      for(const [dx,dy] of [[-3,-3],[1,-3],[-3,1],[1,1]]){P(g,N[2],cx0+dx,cy0+dy,3,3);
+        g.fillStyle=N[1];g.fillRect(cx0+dx+(dx<0?0:2),cy0+dy+(dy<0?2:0),1,1);g.fillRect(cx0+dx+(dx<0?2:0),cy0+dy+(dy<0?0:2),1,1);}
+      P(g,campur(N[2],N[5],.45),cx0,cy0,1,1);}
+  }else{
+    for(let k=-fh;k<fw+fh;k+=12)for(let j=0;j<fh;j++){
+      P(g,N[2],fx+k+fh-j,fy+j,4,1);if(j%4===1)P(g,campur(N[2],N[5],.40),fx+k+fh-j+1,fy+j,2,1);}
+  }
+  P(g,'rgba(0,0,0,.20)',fx,fy,fw,1);
+  g.restore();
+}
+/* cahaya lampu lantai lounge: tiga lonjong bertingkat, dijepit ke dalam ruang */
+function cahayaLampu(g,cx0,cy0,a){
+  for(const [rx,ry] of [[40,30],[29,21],[17,12]])for(let y=-ry;y<=ry;y++){
+    if(cy0+y<13*T+3||cy0+y>=17*T)continue;
+    const l=Math.round(rx*Math.sqrt(1-y*y/(ry*ry))), x1=Math.min(10*T,cx0+l);
+    if(l>0)P(g,`rgba(255,216,146,${a.toFixed(3)})`,cx0-l,cy0+y,x1-cx0+l,1);}
+}
+function keset(g,x,y,w,h){                                       // keset sabut berpinggir
+  P(g,'rgba(0,0,0,.30)',x+1,y+h,w,1);
+  P(g,'#2f5444',x,y,w,h);P(g,'#3f6656',x,y,w,1);P(g,'#1b3329',x,y+h-1,w,1);
+  P(g,'#213d33',x+2,y+2,w-4,h-4);
+  for(let j=y+3;j<y+h-3;j+=2)P(g,'#28493d',x+3,j,w-6,1);
+  const m=x+(w>>1);for(const [a,b,l,t] of [[-1,4,2,1],[-2,5,4,1],[-1,6,2,2]])P(g,'#557d6b',m+a,y+b,l,t);   // panah masuk
 }
 function buildBG(){
   const g=bgc;
   P(g,'#0c1016',0,0,W,H);
-  /* lantai per-ruang — tiap zona punya karakter sesuai fungsinya
-     L=ruang data (panel akses) · C=lorong transit (aspal) · RT=briefing · RB=bengkel */
-  const DATA_VENTS=new Set(['3,5','8,6','4,12']);        // hanya 3 panel ventilasi menyala
-  /* Susunan ubin TIDAK berubah — yang naik cuma warnanya: tiap zona kini punya
-     tangga sorot/bayang yang ronanya bergeser (sorot ke kuning, bayang ke biru),
-     bukan sekadar versi lebih terang/gelap dari warna dasarnya. */
-  const FZ={L:ramp('#2a313d'),C:ramp('#242a32'),RT:ramp('#262d39'),
-            RBa:ramp('#2b2e35'),RBb:ramp('#2f323a')};
+  const DATA_VENTS=new Set(['3,5','8,6']);                // panel ventilasi menyala
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     if(MAP[ty][tx]!=='.')continue;
-    const px=tx*T,py=ty*T,alt=((tx+ty)%2),r=rnd(tx,ty)%14;
-    const z=tx<10?'L':tx<15?'C':(ty<9?'RT':'RB');
-    if(z==='L'){                                          // panel akses ruang data
-      pelat(g,px,py,FZ.L,tx,ty);
-      if(DATA_VENTS.has(tx+','+ty)){P(g,'#12161d',px+4,py+4,8,8);  // panel berlubang menyala (3 saja)
-        for(let a=5;a<12;a+=2)for(let b=5;b<12;b+=2)P(g,'rgba(60,200,255,.4)',px+a,py+b,1,1);
-        spill(g,px+3,py+12,10,3,'60,200,255',.10);}                // pendarnya menyentuh ubin
-    }else if(z==='C'){                                    // lorong — aspal transit
-      const Z=FZ.C;
-      P(g,Z.base,px,py,T,T);
-      P(g,campur(Z.base,Z.hi,0.35),px,py,T,1);P(g,campur(Z.base,Z.lo,0.6),px,py+T-1,T,1);
-      if(r===1)P(g,'#2e3540',px+5,py+9,6,1);                       // goresan halus
-    }else if(z==='RT'){                                   // briefing — pelat halus + grid holo
-      const Z=FZ.RT;
-      P(g,Z.base,px,py,T,T);
-      P(g,campur(Z.base,Z.hi,0.35),px,py,T,1);P(g,campur(Z.base,Z.lo,0.6),px,py+T-1,T,1);
-      P(g,'rgba(76,201,224,.05)',px,py,T,1);P(g,'rgba(76,201,224,.05)',px,py,1,T);
-    }else{                                                // bengkel — pelat bordes
-      const Z=alt?FZ.RBa:FZ.RBb;
-      P(g,Z.base,px,py,T,T);
-      for(const [sx,sy] of [[3,3],[11,11],[11,3],[3,11]]){         // tonjolan bordes bermatra
-        P(g,campur(Z.base,Z.hi,0.55),px+sx,py+sy,2,1);P(g,campur(Z.base,Z.hi,0.25),px+sx,py+sy+1,2,1);
-        P(g,Z.lo,px+sx,py+sy+2,2,1);                               // bayang tepat di bawahnya
-      }
-      P(g,Z.lo,px,py+T-1,T,1);P(g,Z.lo,px+T-1,py,1,T);
-      if(r===0)P(g,'rgba(12,8,5,.4)',px+3,py+4,10,7);              // noda oli sesekali
-    }
+    const px=tx*T,py=ty*T;
+    const z=tx<10?(ty>=13?'S':'L'):tx<15?'C':(ty<9?'RT':'RB');
+    if(z==='L'){                                          // ruang kerja: batu poles
+      ubin(g,px,py,LANTAI.batu,18,18,T,2*T);
+      if(DATA_VENTS.has(tx+','+ty)){                      // kisi udara, cahayanya merembes
+        P(g,'#3b4555',px+2,py+3,12,10);P(g,'#0d1219',px+3,py+4,10,8);
+        for(let a=0;a<5;a++){P(g,'#1b4656',px+4+a*2,py+5,1,6);P(g,'#2a6a80',px+4+a*2,py+5,1,2);}
+        P(g,'#4a566a',px+2,py+3,12,1);}
+    }else if(z==='S'){papan(g,px,py,LANTAI.kayu);         // lounge: papan kayu
+    }else if(z==='C'){                                    // lorong: batu gelap, disusun bata
+      ubin(g,px,py,LANTAI.aspal,16,10,11*T,2*T,8);
+    }else if(z==='RT')papan(g,px,py,LANTAI.kayu,7);       // ruang rapat: papan kayu
+    else if(tx>=17&&tx<=19&&ty>=11&&ty<=12)bordes(g,px,py); // depan tungku: pelat bordes
+    else ubin(g,px,py,LANTAI.beton,18,18,15*T,9*T);       // bengkel: beton cor
   }
-  const WALL0=ramp('#2b3341');                           // dihitung sekali, bukan tiap petak
-  /* dinding (tile '#'): muka baja bila ada lantai tepat di bawahnya,
-     selain itu pelat gelap berlist — denah kamar & lorong terbaca dari sini */
+  for(const [cx0,cy0,n] of [[338,166,9],[246,236,8],[352,190,7]])   // retak rambut di beton
+    for(let i=0;i<n;i++)P(g,LANTAI.beton[0],cx0+i,cy0+Math.round(Math.sin(i*1.1)*1.2)+(i>>1),1,1);
+  P(g,'#1a1416',T,13*T-1,9*T,1);P(g,'#55443a',T,13*T,9*T,1);P(g,'#43362f',T,13*T+1,9*T,1);P(g,'#1a1416',T,13*T+2,9*T,1); // ambang batu → kayu
+  /* tepi lorong: sepasang lis tembaga tua yang mengantar mata ke pintu */
+  for(const x of [11*T+1,14*T-3]){P(g,'#37342f',x,2*T,2,15*T);P(g,'#48433a',x,2*T,1,15*T);}
+  /* dinding: MUKA bila ada lantai tepat di bawahnya, selain itu PUNCAKNYA */
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     if(MAP[ty][tx]!=='#')continue;
     const px=tx*T,py=ty*T;
-    const face=ty+1<ROWS&&MAP[ty+1][tx]==='.';
-    if(face){
-      /* Dinding itu bidang TEGAK: kepalanya kena cahaya langit-langit dan
-         pangkalnya meredup. Tanpa peredupan bertingkat ini ia terbaca rata dan
-         seolah menempel di lantai, bukan berdiri di belakangnya. */
-      const R=WALL0;
-      P(g,R.base,px,py,T,T);
-      P(g,R.hi,px,py,T,2);                               // kepala dinding kena cahaya
-      P(g,'#343d4d',px,py+2,T,2);
-      P(g,R.lo,px,py+T-8,T,4);                           // pangkal dinding meredup
-      for(let x=0;x<T;x+=6){                             // panel tegak bermatra
-        P(g,'#3d4757',px+x,py+2,1,T-10);                 // tepi panel kena cahaya
-        P(g,'#1b212c',px+x+5,py+2,1,T-10);               // celah panel membayang
-      }
-      P(g,'#10141c',px,py+T-4,T,4);                      // list bawah dinding
-      P(g,'#252d3a',px,py+T-4,T,1);                      // tepi atas list kena cahaya
-      /* strip cahaya: warna per-zona · redup siang / terang malam · hazard di ruang panas */
+    if(ty+1<ROWS&&MAP[ty+1][tx]==='.'){
       const wz=tx<10?'L':tx<15?'C':((ty+1)<9?'RT':'RB');
       const br=(0.45+0.55*daylight.lamp).toFixed(2);     // kecerahan ikut jam
-      const SC={L:[46,224,255],C:[219,176,63],RT:[110,224,168]};  // data cyan · lorong amber · briefing hijau
-      if(wz==='RB'){                                      // forge/bengkel — pita hazard kuning-hitam
-        for(let x=0;x<T;x+=6){P(g,`rgba(219,176,63,${br})`,px+x,py+T-5,3,1);
-          P(g,'rgba(10,10,12,.85)',px+x+3,py+T-5,3,1);}
-      }else{const c=SC[wz];P(g,`rgba(${c[0]},${c[1]},${c[2]},${br})`,px,py+T-5,T,1);}
+      const SC={L:[46,224,255],C:[219,176,63],RT:[110,224,168]};  // cyan · amber · hijau; bengkel pita hazard
+      mukaDinding(g,px,py,tx,wz,SC[wz],br);
       P(g,'rgba(0,0,0,.34)',px,py+T,T,2);                // bayangan rapat di kaki dinding
       P(g,'rgba(0,0,0,.16)',px,py+T+2,T,3);              // lalu melunak ke lantai
-      const gc=(SC[wz]||[219,176,63]).join(',');
-      pool(g,px,py+T+4,T,7,gc,(.05*daylight.lamp+.02).toFixed(3)); // cahaya meleleh ke lantai
-    }else{
-      P(g,'#141922',px,py,T,T);                          // rongga gelap di luar ruangan
-      P(g,'#1c222c',px,py,T,1);                          // tepi atas menangkap sedikit cahaya
-      for(let y=4;y<T;y+=8)P(g,'#181e27',px,py+y,T,1);
-    }
-    if(ty===0)P(g,'#0f131b',px,0,T,3);                   // trim atas
+      pool(g,px,py+T+4,T,7,(SC[wz]||[219,176,63]).join(','),(.05*daylight.lamp+.02).toFixed(3)); // cahaya meleleh ke lantai
+    }else puncakDinding(g,MAP,tx,ty,'#12161e','#252d3b','#3d485c');
   }
   dindingGaris(g,MAP);                                   // denah diberi tepi
   /* pintu geser keluar (bawah, kolom 12) */
@@ -911,38 +1009,36 @@ function buildBG(){
   (function(){
     /* lorong: garis pandu hijau putus-putus menuju pintu keluar (seperti semula) */
     for(let y=2*T;y<17*T;y+=12)P(g,'#173441',12*T+7,y,2,6);
-    /* bengkel: strip hazard + gosong di depan tungku ESC FORGE, + kisi drainase */
-    for(let i=0;i<3*T;i+=6){P(g,'#c8a838',17*T+i,11*T+1,3,2);P(g,'#141414',17*T+i+3,11*T+1,3,2);}
-    P(g,'rgba(10,6,4,.45)',17*T+8,11*T+3,20,9);P(g,'rgba(10,6,4,.3)',17*T+3,11*T+2,30,4);
-    P(g,'#12151b',16*T+2,12*T+4,12,8);for(let i=0;i<12;i+=3)P(g,'#2a2f38',16*T+3+i,12*T+5,1,6);
+    /* bengkel: garis hazard miring + gosong di depan tungku, + kisi drainase */
+    P(g,'#17171a',17*T,11*T+1,3*T,3);
+    for(let i=0;i<3*T;i+=6)for(let j=0;j<3;j++)P(g,j?'#7d6732':'#8f7840',17*T+Math.min(3*T-3,i+2-j),11*T+1+j,3,1);
+    P(g,'rgba(10,6,4,.40)',17*T+7,11*T+5,22,4);P(g,'rgba(10,6,4,.24)',17*T+3,11*T+4,30,8);
+    P(g,'#3a3f49',16*T+1,12*T+3,14,10);P(g,'#12151b',16*T+2,12*T+4,12,8);
+    for(let i=0;i<12;i+=3){P(g,'#3a404b',16*T+3+i,12*T+4,1,8);}P(g,'#4a505c',16*T+1,12*T+3,14,1);
   })();
   /* --- aksen lantai lain: keset, noda oli --- */
-  P(g,'#1d3a30',2*T+2,2*T+2,28,12);P(g,'#2a4d3f',2*T+4,2*T+4,24,8);   // keset depan lift
-  P(g,'#1d3a30',2*T+8,2*T+6,16,4);
-  const stain=(sx,sy)=>{P(g,'rgba(8,10,14,.55)',sx,sy,10,5);
-    P(g,'rgba(8,10,14,.55)',sx+3,sy-3,5,11);P(g,'rgba(8,10,14,.35)',sx-3,sy+2,16,3);};
-  stain(6*T+4,9*T+8);stain(18*T+2,13*T+8);stain(12*T+4,5*T+6);        // noda oli
-  /* karpet lounge — menyatukan TV, sofa & bangku jadi satu ruang duduk */
-  (function(){
-    const rx=4*T, ry=14*T+2, rw=6*T-2, rh=3*T-5;
-    P(g,'#241f38',rx,ry,rw,rh);                                       // dasar karpet
-    P(g,'#38305c',rx,ry,rw,2);P(g,'#38305c',rx,ry+rh-2,rw,2);         // tepi atas/bawah
-    P(g,'#38305c',rx,ry,2,rh);P(g,'#38305c',rx+rw-2,ry,2,rh);         // tepi kiri/kanan
-    for(let yy=ry+7;yy<ry+rh-4;yy+=9)for(let xx=rx+9;xx<rx+rw-6;xx+=11)
-      P(g,'#2e2748',xx,yy,2,2);                                       // pola titik
-    P(g,'rgba(255,222,150,.09)',6*T+4,14*T+2,3*T-2,3*T-6);            // cahaya hangat lampu
-    P(g,'rgba(255,222,150,.06)',6*T,14*T,4*T-2,3*T-2);
-  })();
+  keset(g,2*T+2,2*T+2,28,12);                            // depan lift
+  const oli=(x,y)=>{                                     // genangan oli: lonjong, dengan satu kilap
+    P(g,'rgba(8,8,12,.50)',x+2,y,9,1);P(g,'rgba(8,8,12,.55)',x,y+1,13,3);P(g,'rgba(8,8,12,.50)',x+3,y+4,9,1);
+    P(g,'rgba(130,150,190,.35)',x+3,y+1,4,1);P(g,'rgba(170,120,190,.25)',x+7,y+2,3,1);};
+  oli(21*T+3,12*T+4);oli(16*T+1,15*T+3);
+  permadani(g,4*T+1,14*T+2,6*T-4,3*T-5,['#17142a','#29253f','#332e4e','#352f52','#494169','#6d5f4c'],'kawung');  // lounge
+  permadani(g,17*T+3,4*T+10,4*T+10,2*T+12,['#121e20','#20333a','#283f46','#2a444a','#3a5a5e','#66634f'],'kawung'); // ruang rapat
+  cahayaLampu(g,120,262,.05);                                      // cahaya hangat lampu lantai
   /* (bekas planning bay dikosongkan — kini dipisah rak pembibitan row 9, lihat semaiRak) */
   /* ventilasi besar (dinding kanan-atas) */
-  P(g,'#10141c',21*T+2,8*T+3,24,8);
-  for(let i=0;i<5;i++)P(g,'#39414f',21*T+5+i*4,8*T+4,2,6);            // kisi ventilasi
+  P(g,'#5f6877',21*T+1,8*T+2,26,9);P(g,'#8a94a6',21*T+1,8*T+2,26,1);P(g,'#0e1117',21*T+2,8*T+3,24,7);
+  for(let j=0;j<3;j++){P(g,'#4a5260',21*T+2,8*T+4+j*2,24,1);}        // kisi ventilasi
   /* holo-pad di lorong tengah */
   const rx=11*T+2,ry=8*T+2,rw=3*T-4,rh=3*T-4;
-  P(g,'#10151d',rx-2,ry-2,rw+4,rh+4);
-  P(g,'#171d28',rx,ry,rw,rh);
-  for(let i=8;i<rw-4;i+=8)P(g,'#1f2836',rx+i,ry+2,1,rh-4);   // grid halus
-  for(let j=8;j<rh-4;j+=8)P(g,'#1f2836',rx+2,ry+j,rw-4,1);
+  P(g,'#0d1118',rx-1,ry-2,rw+2,rh+4);P(g,'#0d1118',rx-2,ry-1,rw+4,rh+2);
+  P(g,'#39424f',rx,ry-1,rw,rh+2);P(g,'#39424f',rx-1,ry,rw+2,rh);                    // bingkai baja, sudut tumpul
+  P(g,'#505b6c',rx,ry-1,rw,1);P(g,'#505b6c',rx-1,ry,1,rh);P(g,'#252c39',rx,ry+rh,rw,1);P(g,'#252c39',rx+rw,ry,1,rh);
+  P(g,'#141b28',rx+2,ry+2,rw-4,rh-4);P(g,'#0b1019',rx+2,ry+2,rw-4,1);
+  for(const [a,b] of [[0,0],[1,0],[0,1],[1,1]]){                                    // siku cahaya di tiap sudut
+    const x=a?rx+rw-10:rx+4, y=b?ry+rh-5:ry+4;P(g,'#24566a',x,y,6,1);P(g,'#24566a',a?rx+rw-5:rx+4,b?ry+rh-10:ry+4,1,6);}
+  for(let k=0;k<rw-8;k++){const y=Math.round(Math.sqrt(Math.max(0,1-Math.pow((k-(rw-9)/2)/((rw-9)/2),2)))*17);   // cincin lingkar
+    P(g,'#223349',rx+4+k,ry+(rh>>1)-y,1,1);P(g,'#223349',rx+4+k,ry+(rh>>1)+y,1,1);}
   g.imageSmoothingEnabled=false;                                   // emblem kepala dino
   g.drawImage(SPR.down[0],0,0,12,8,rx+Math.floor(rw/2)-12,ry+Math.floor(rh/2)-8,24,16);
   /* --- dekor dinding --- */
@@ -954,8 +1050,9 @@ function buildBG(){
   drawText(g,'HQ',12*T+4,8,'#4ce0ff');
   P(g,'#e8c05a',12*T+4,15,8,1);
   /* rak trofi logam (kolom 15) */
-  P(g,'#2e3542',15*T+1,14,14,3);
-  P(g,'#e8c05a',15*T+5,6,6,5);P(g,'#c89a3a',15*T+7,11,2,2);P(g,'#39414f',15*T+5,13,6,2);
+  P(g,'#99683f',15*T+1,15,14,2);P(g,'#c08a58',15*T+1,15,14,1);P(g,'#3a2418',15*T+1,17,14,1);
+  gbr(g,15*T+4,5,['.hhggg.','gHhggdg','gHhggdg','.Hhggd.','..hgd..','...g...','..kkk..','.kKkkk.','.kkkkk.','.kkkkk.'],
+    {h:'#fbe39a',H:'#fff6cf',g:'#e8c05a',d:'#a87c28',k:'#3a2a22',K:'#6b4a34'});     // piala
   /* --- kolam cahaya tiap stasiun jatuh ke lantai di depannya --- */
   pool(g,16*T+4,3*T, 40, 9,'126,224,106',.10);   // layar DAYDAYREPORT (hijau)
   pool(g, 4*T+4,3*T, 40, 9,'76,201,224', .10);   // papan EVIDENCE (cyan)
@@ -966,7 +1063,7 @@ function buildBG(){
   drawWindows(g,WINDOWS);
   /* lampu interior menyala lebih hangat saat langit gelap */
   if(daylight.lamp>.02){
-    P(g,`rgba(255,214,140,${(.15*daylight.lamp).toFixed(3)})`,5*T,13*T+4,5*T,3*T); // lampu lounge
+    cahayaLampu(g,120,262,.06*daylight.lamp);            // lampu lounge
   }
 }
 buildBG();
@@ -2240,46 +2337,27 @@ const PEEK_MOTES=16;
 const PEEK_COLS=[];
 for(let tx=0;tx<COLS;tx++)if(MAP2[8][tx]==='.')PEEK_COLS.push(tx);
 
-const DECKA=ramp('#2a313d'), DECKB=ramp('#262c37');            // dua nada pelat lantai dek
-const WALL1=ramp('#2f3542');                                   // dinding lambung, dihitung sekali
 function buildBG2(){
   const g=bg2c;
   P(g,'#05070b',0,0,W,H);                                      // rongga gelap di luar dek
   /* lantai: serambi lift = pelat beton · aula arsip = papan kayu hangat */
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     if(MAP2[ty][tx]!=='.')continue;
-    const px=tx*T,py=ty*T,r=rnd(tx,ty)%14;
-    const alt=(tx+ty)&1;                                       // pelat lambung — timbul (bervolume)
-    const Z=alt?DECKA:DECKB;
-    pelat(g,px,py,Z,tx,ty);
-    if(r===9)P(g,'rgba(76,201,224,.045)',px+3,py+3,T-6,T-6);   // panel berpendar sesekali
+    if(tx<6)ubin(g,tx*T,ty*T,LANTAI.batu,18,18,T,2*T);          // serambi lift
+    else parket(g,tx*T,ty*T,LANTAI.parket);                    // aula arsip
   }
-  /* dinding — muka baja bila ada lantai di bawahnya, sisanya rongga */
+  /* dinding — muka berpanel dengan lambris kayu, sisanya puncak dinding */
   for(let ty=0;ty<ROWS;ty++)for(let tx=0;tx<COLS;tx++){
     if(MAP2[ty][tx]!=='#')continue;
     const px=tx*T,py=ty*T;
     if(ty+1<ROWS&&MAP2[ty+1][tx]==='.'){
-      const R=WALL1;                                            // dinding lambung: kepala terang, pangkal redup
-      P(g,R.base,px,py,T,T);
-      P(g,R.hi,px,py,T,2);
-      P(g,R.lo,px,py+T-8,T,4);
-      for(let x=0;x<T;x+=6){                                    // panel tegak bermatra
-        P(g,'#3f4857',px+x,py+2,1,T-10);
-        P(g,'#1e232d',px+x+5,py+2,1,T-10);
-      }
-      P(g,'#14181f',px,py+T-4,T,4);                             // list bawah dinding
-      P(g,'#272f3c',px,py+T-4,T,1);
       const br=(0.45+0.55*daylight.lamp).toFixed(2);
-      const c=tx<7?[76,201,224]:[90,176,242];                   // strip lampu kapal (cyan · biru)
-      P(g,`rgba(${c[0]},${c[1]},${c[2]},${br})`,px,py+T-5,T,1);
+      const c=tx<7?[76,201,224]:[90,176,242];                   // strip lampu (cyan · biru)
+      mukaDinding(g,px,py,tx,'A',c,br);
       P(g,'rgba(0,0,0,.34)',px,py+T,T,2);                       // bayangan rapat di kaki dinding
       P(g,'rgba(0,0,0,.16)',px,py+T+2,T,3);
       pool(g,px,py+T+4,T,7,c.join(','),(.05*daylight.lamp+.02).toFixed(3));
-    }else{
-      P(g,'#10141a',px,py,T,T);
-      P(g,'#171c24',px,py,T,1);
-      for(let y=4;y<T;y+=8)P(g,'#151a21',px,py+y,T,1);
-    }
+    }else puncakDinding(g,MAP2,tx,ty,'#0e1219','#222838','#3a435a');
   }
   dindingGaris(g,MAP2);                                  // denah diberi tepi
   /* di balik tepi dek: sepotong lantai kerja di bawah.
@@ -2309,36 +2387,21 @@ function buildBG2(){
   /* railing tepi dek: pagar logam bervolume di atas rongga lantai bawah */
   for(let tx=0;tx<COLS;tx++){
     if(MAP2[8][tx]!=='.')continue;
-    const px=tx*T,py=9*T;
-    P(g,'rgba(0,0,0,.5)',px,py,T,3);                            // bayang tepi lantai (kuat)
-    for(let x=2;x<T;x+=7){                                       // tiang bulat (sisi terang/gelap)
-      P(g,'#2c3340',px+x,py-9,3,9);
-      P(g,'#4e5868',px+x,py-9,1,9);                              // sisi kena cahaya (kiri)
-      P(g,'#151a21',px+x+2,py-9,1,9);                            // sisi bayang (kanan)
-    }
-    P(g,'#616d7e',px,py-12,T,1);                                 // rel atas — highlight
-    P(g,'#485265',px,py-11,T,2);                                 // rel atas — badan bulat
-    P(g,'#1e232c',px,py-9,T,1);                                  // rel atas — bayang bawah
-    P(g,'#3a4453',px,py-5,T,1);P(g,'#22272f',px,py-4,T,1);       // rel tengah
-    P(g,'#414b5b',px,py-1,T,2);P(g,'#535e6f',px,py-1,T,1);       // kick bawah + highlight
+    P(g,'rgba(0,0,0,.5)',tx*T,9*T,T,3);                         // bayang tepi lantai (kuat)
   }
+  drawDeckRail(g);
   /* ambang pintu serambi → aula (kolom 6) */
   P(g,'#171c24',6*T,4*T,T,2);P(g,'#4cc9e0',6*T+3,4*T,10,1);
   /* karpet lorong pamer di depan dua stasiun */
   (function(){
-    const rx=8*T, ry=3*T+2, rw=13*T, rh=T+6;
-    P(g,'#28212f',rx,ry,rw,rh);
-    P(g,'#3a3048',rx,ry,rw,2);P(g,'#3a3048',rx,ry+rh-2,rw,2);
-    P(g,'#3a3048',rx,ry,2,rh);P(g,'#3a3048',rx+rw-2,ry,2,rh);
-    for(let xx=rx+9;xx<rx+rw-7;xx+=13)P(g,'#352b45',xx,ry+(rh>>1)-1,3,3);
+    permadani(g,8*T,3*T+2,13*T,T+6,['#1a1218','#37252d','#432e37','#46303a','#5f434c','#705d4a'],'parang');
   })();
   /* kolam cahaya tiap stasiun jatuh ke karpet */
   pool(g, 9*T+4,3*T,40,10,'194,242,74', .12);                   // PROJEKT-FER (hijau limau)
   pool(g,13*T+4,3*T,40,10,'90,176,242', .12);                   // CPCL STATION (biru langit)
   pool(g,17*T+4,3*T,40,10,'167,139,250',.12);                   // PROJECT ROPS (ungu)
   /* keset di depan lift */
-  P(g,'#1d3a30',2*T+2,2*T+2,28,12);P(g,'#2a4d3f',2*T+4,2*T+4,24,8);
-  P(g,'#1d3a30',2*T+8,2*T+6,16,4);
+  keset(g,2*T+2,2*T+2,28,12);
   /* jendela ke luar angkasa + cahaya kabin dingin */
   drawSpaceWindows(g,WINDOWS2);
   P(g,'rgba(120,170,230,.05)',7*T,2*T,17*T,7*T);              // ambience kabin biru dingin
@@ -2350,12 +2413,13 @@ function drawDeckRail(g){
   for(let tx=0;tx<COLS;tx++){
     if(MAP2[8][tx]!=='.')continue;
     const px=tx*T,py=9*T;
-    for(let x=2;x<T;x+=7){                                       // tiang bulat
-      P(g,'#2c3340',px+x,py-9,3,9);P(g,'#4e5868',px+x,py-9,1,9);P(g,'#151a21',px+x+2,py-9,1,9);
-    }
-    P(g,'#616d7e',px,py-12,T,1);P(g,'#485265',px,py-11,T,2);P(g,'#1e232c',px,py-9,T,1); // rel atas
-    P(g,'#3a4453',px,py-5,T,1);P(g,'#22272f',px,py-4,T,1);       // rel tengah
-    P(g,'#414b5b',px,py-1,T,2);P(g,'#535e6f',px,py-1,T,1);       // kick bawah
+    for(let x=1;x<T;x+=5){                                       // jeruji ramping
+      P(g,'#39435a',px+x,py-8,2,8);P(g,'#66748e',px+x,py-8,1,8);}
+    if(tx%3===0){P(g,'#1b212c',px,py-11,4,12);P(g,'#52607a',px,py-11,3,12);P(g,'#8794ae',px,py-11,1,12);  // tiang utama
+      P(g,'#f4d592',px,py-13,3,1);P(g,'#d9ac5c',px,py-12,3,1);}
+    P(g,KAYU[0],px,py-11,T,1);P(g,KAYU[1],px,py-10,T,1);P(g,KAYU[3],px,py-9,T,1);P(g,'#141922',px,py-8,T,1); // pegangan kayu
+    if(tx%3===0){P(g,'#d9ac5c',px,py-11,3,3);P(g,'#f4d592',px,py-11,3,1);}   // cincin kuningan
+    P(g,'#66748e',px,py-1,T,1);P(g,'#39435a',px,py,T,1);P(g,'#1b212c',px,py+1,T,1);   // rel bawah
   }
 }
 
@@ -2383,11 +2447,12 @@ function drawPeekLife(t){
   const by=y0+Math.round(hh*0.44);
   const dk=1-(by-y0)/hh*0.35;                       // makin dalam makin redup (halus)
   const C=(r,gg,b)=>`rgb(${Math.round(r*dk)},${Math.round(gg*dk)},${Math.round(b*dk)})`;
-  cx.fillStyle='rgba(0,0,0,.26)';cx.fillRect(bx-5,by+3,10,2);   // bayangan di lantai
-  cx.fillStyle=C(38,48,60);cx.fillRect(bx-5,by-3,10,6);         // badan
-  cx.fillStyle=C(57,65,79);cx.fillRect(bx-5,by-3,10,2);         // kilap atas
+  cx.fillStyle='rgba(0,0,0,.28)';cx.fillRect(bx-5,by+3,11,2);   // bayangan di lantai
+  cx.fillStyle=C(27,34,48);cx.fillRect(bx-6,by-2,12,5);cx.fillRect(bx-4,by-4,8,8);
+  cx.fillStyle=C(150,160,176);cx.fillRect(bx-5,by-2,10,3);cx.fillRect(bx-4,by-3,8,5);   // cakram, sama dengan lt.1
+  cx.fillStyle=C(200,208,220);cx.fillRect(bx-4,by-3,6,1);
   cx.fillStyle=Math.floor(t/400)%2?C(46,224,255):C(26,127,153);
-  cx.fillRect(bx+2,by-1,2,2);                                   // lampu kedip cyan (sama lt.1)
+  cx.fillRect(bx-1,by-2,2,1);                                   // lampu kedip
 
   /* debu naik dalam berkas cahaya */
   const inner=PEEK_AX1-PEEK_AX0-12;
