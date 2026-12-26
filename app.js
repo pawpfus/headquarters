@@ -2952,24 +2952,35 @@ function guludan(g,px,py,N){
   if(season===3)for(let n=0;n<2;n++)                               // air tertahan di parit
     P(g,'rgba(150,196,216,.42)',px+2+Math.floor(_acak(px,py+n,96)*8),py+1,4,1);
 }
-/* Papan bedeng dipasang SETELAH semua petak dicat, hanya di sisi yang
-   berbatasan dengan lapangan. Sisi depan paling tebal karena kita melihat
-   mukanya; sisi belakang hanya bibir atasnya. */
-function papanBedeng(g,px,py,a,b,l,r){                              // a/b/l/r = sisi atas/bawah/kiri/kanan terbuka
-  if(b){                                                            // papan depan di LUAR petak: tanamannya berdiri di tanah
-    const y=py+T-1;
-    P(g,'rgba(12,24,14,.34)',px+(l?1:0),y+5,T+(r?1:0),2);P(g,'rgba(12,24,14,.16)',px+(l?2:0),y+7,T,1);
-    P(g,KAYU[1],px,y,T,5);P(g,KAYU[0],px,y,T,1);P(g,'#d6a26c',px+2,y,6,1);
-    P(g,KAYU[2],px,y+3,T,1);P(g,KAYU[3],px,y+4,T,1);
-    P(g,KAYU[3],px+3+Math.floor(_acak(px,py,97)*6),y+2,5,1);        // serat kayu
-    P(g,TANAH[0],px,y-1,T,1);                                       // tanah merapat ke papan
-  }
-  if(a){P(g,KAYU[0],px,py,T,1);P(g,KAYU[2],px,py+1,T,1);P(g,'rgba(20,10,4,.45)',px,py+2,T,1);}
-  if(l){P(g,KAYU[0],px,py,1,T-(b?1:0));P(g,KAYU[1],px+1,py,1,T-(b?1:0));P(g,'rgba(20,10,4,.35)',px+2,py+(a?2:0),1,T-(b?1:0)-(a?2:0));}
-  if(r){P(g,KAYU[2],px+T-2,py,1,T-(b?1:0));P(g,KAYU[3],px+T-1,py,1,T-(b?1:0));P(g,'rgba(12,24,14,.26)',px+T,py+2,2,T-2);}
-  const pasak=(x,y,h)=>{P(g,KAYU[3],x,y,3,h);P(g,KAYU[1],x,y,2,h);P(g,'#d6a26c',x,y,2,1);P(g,KAYU[4],x,y+h-1,3,1);};
-  if(b&&l)pasak(px,py+T-3,7);if(b&&r)pasak(px+T-3,py+T-3,7);        // pasak sudut
-  if(a&&l)pasak(px,py-1,4);if(a&&r)pasak(px+T-3,py-1,4);
+/* Pematang: gundukan tanah di tepi petak, dipakai kebun halaman dan sawah.
+   Lebarnya digoyang derau yang dibaca dari koordinat peta, jadi menyambung
+   antarpetak; tanpa garis lurus, tanpa sudut siku, supaya tidak terbaca papan. */
+const lebarPematang=(u,v,a,b)=>a+Math.floor(derau(u,v,4,98)*(b-a+.99));
+const lebarSela=(u,v)=>derau(u,v,2.6,99)>.60?1:0;
+function rumputPematang(g,x,y,S){P(g,S.mid,x,y,1,2);P(g,S.hi,x+1,y-1,1,3);P(g,S.mid,x+2,y,1,2);}
+/* dipasang SETELAH semua petak dicat, hanya di sisi yang berbatasan dengan lapangan */
+function pematangKebun(g,px,py,a,b,l,r,N,S,NR){                        // a/b/l/r = sisi atas/bawah/kiri/kanan terbuka
+  /* bulat = seberapa jauh sudut luar dipapas, supaya petaknya tidak siku */
+  const bulat=(d,ada)=>ada?[3,2,1,1][d]||0:0, bongkah=(x,y)=>derau(x,y,2.4,97);
+  if(l)for(let j=0;j<T;j++){const y=py+j, n=lebarPematang(y,px,2,4), k=lebarSela(y,px+7)-Math.max(bulat(j,a),bulat(T-1-j,b));
+    for(let i=-k;i<n;i++)P(g,N[i<n-1?(bongkah(px+i,y)>.6?4:3):2],px+i,y,1,1);}
+  if(r)for(let j=0;j<T;j++){const y=py+j, n=lebarPematang(y,px+T,2,4), k=lebarSela(y,px+T+7)-Math.max(bulat(j,a),bulat(T-1-j,b));
+    for(let i=-n;i<k;i++)P(g,N[i<k-1?(bongkah(px+T+i,y)>.6?3:2):1],px+T+i,y,1,1);
+    P(g,'rgba(12,24,14,.22)',px+T+k,y+1,2,1);}
+  if(a)for(let i=0;i<T;i++){const x=px+i, n=lebarPematang(x,py,2,4), k=lebarSela(x,py+7)-Math.max(bulat(i,l),bulat(T-1-i,r));
+    for(let j=-k;j<n;j++)P(g,N[j===-k?4:j<n-1?(bongkah(x,py+j)>.6?4:3):2],x,py+j,1,1);}
+  if(b)for(let i=0;i<T;i++){                                        // sisi depan paling tebal: kita melihat lerengnya
+    const x=px+i, p=Math.max(bulat(i,l),bulat(T-1-i,r)), y=py+T-2+lebarSela(x,py+T+3), n=lebarPematang(x,py+T,4,6)-p;
+    for(let j=0;j<n;j++)P(g,N[j<1?(bongkah(x,y)>.6?5:4):j<n-2?(bongkah(x,y+j)>.62?4:3):j<n-1?2:1],x,y+j,1,1);
+    P(g,'rgba(12,24,14,.26)',x+1,y+n,1,2);}
+  /* sudut luar: rumput menutup siku tanahnya */
+  const pojok=(x,y,dx,dy)=>{for(const [i,j] of [[0,0],[1,0],[0,1],[2,0],[0,2],[1,1]]){const X=x+i*dx,Y=y+j*dy;P(g,NR[RUMPUT[Y*W+X]],X,Y,1,1);}};
+  if(a&&l)pojok(px,py,1,1);if(a&&r)pojok(px+T-1,py,-1,1);
+  const u=n=>_acak(px+n,py,100);                                    // rumpun rumput di kaki pematang
+  if(b&&u(1)<.8)rumputPematang(g,px+2+Math.floor(u(2)*10),py+T+1,S);
+  if(a&&u(3)<.6)rumputPematang(g,px+2+Math.floor(u(4)*10),py-1,S);
+  if(l&&u(5)<.6)rumputPematang(g,px-1,py+3+Math.floor(u(6)*9),S);
+  if(r&&u(7)<.6)rumputPematang(g,px+T-1,py+3+Math.floor(u(8)*9),S);
 }
 const nadaDaun=S=>[campur(S.mass,'#0a1420',0.38),S.mass,S.mid,S.hi,S.hi2,S.dots[3]];
 /* satu petak jalan tanah; dipakai area luar dan sawah */
@@ -3126,10 +3137,10 @@ function buildBG3(){
       }
     }
   }
-  /* papan bedeng, di sisi yang berbatasan dengan lapangan */
+  /* pematang tanah, di sisi yang berbatasan dengan lapangan */
   for(let ty=2;ty<ROWS-1;ty++)for(let tx=1;tx<COLS-1;tx++){
     if(MAP3[ty][tx]!=='#')continue;
-    papanBedeng(g,tx*T,ty*T,MAP3[ty-1][tx]!=='#',MAP3[ty+1][tx]!=='#',MAP3[ty][tx-1]!=='#',MAP3[ty][tx+1]!=='#');
+    pematangKebun(g,tx*T,ty*T,MAP3[ty-1][tx]!=='#',MAP3[ty+1][tx]!=='#',MAP3[ty][tx-1]!=='#',MAP3[ty][tx+1]!=='#',NT,SS,NR);
   }
   /* --- KOLAM: tepian membulat TAK BERATURAN (bukan segi empat).
          Lebar tiap baris = profil oval + deviasi acak deterministik. --- */
@@ -7062,17 +7073,26 @@ function catPetakAir(g,x,y,s,h){
   if(s===0)for(const by of [5,13])for(const rx of RUMPUN){ // tunggul jerami sisa panen
     P(g,'#2f2519',px+rx,py+by+1,2,1);P(g,'#b89a5c',px+rx,py+by-1,1,2);P(g,'#8f7644',px+rx+1,py+by,1,1);}
   if(!h)return;
-  const a=TERBUKA5(x,y-1,h), b=TERBUKA5(x,y+1,h), l=TERBUKA5(x-1,y,h), r=TERBUKA5(x+1,y,h);
-  if(l){P(g,'#6b5032',px,py,1,T);P(g,'#4b3722',px+1,py,1,T);P(g,'rgba(12,24,22,.28)',px+2,py,2,T);}
-  if(r){P(g,'#4b3722',px+T-2,py,1,T);P(g,'#8f6e47',px+T-1,py,1,T);}
-  if(a){P(g,'#7d5f3c',px,py,T,1);P(g,'#62482d',px,py+1,T,2);P(g,'#41301e',px,py+3,T,1);P(g,'rgba(12,24,22,.34)',px+(l?2:0),py+4,T-(l?2:0)-(r?2:0),2);}
-  if(b){if(s<3)P(g,campur(NADA_AIR[s][2],'#dff0ea',s?.35:.10),px+(l?2:0),py+T-3,T-(l?2:0)-(r?2:0),1);
-    P(g,'#4b3722',px,py+T-2,T,1);P(g,'#8f6e47',px,py+T-1,T,1);}
-  const S0=SN();                                           // rumput menjuntai dari galengan
-  if(a)for(let i=0;i<3;i++){const u=px+1+Math.floor(_acak(x*3+i,y,161)*12);P(g,S0.mid,u,py,2,2);P(g,S0.hi,u,py,1,1);}
-  if(l)for(let i=0;i<2;i++){const v=py+1+Math.floor(_acak(x,y*3+i,162)*12);P(g,S0.mid,px,v,2,2);P(g,S0.hi,px,v,1,1);}
+  const a=TERBUKA5(x,y-1,h), b=y<ROWS-1&&TERBUKA5(x,y+1,h), l=x>0&&TERBUKA5(x-1,y,h), r=x<COLS-1&&TERBUKA5(x+1,y,h);
+  const S0=SN(), N=nadaTanah(S0), NR=nadaRumput(S0), helai=(u,v)=>P(g,NR[RUMPUT5[v*W+u]],u,v);
+  const lapang=(u,v)=>{const c=MAP5[v]&&MAP5[v][u];return c==='.'||c==='=';};   // di luar pematang ada rumput, bukan petak lain
+  if(l)for(let j=0;j<T;j++){const v=py+j, n=lebarPematang(v,px,2,3);
+    P(g,N[3],px,v,n-1,1);P(g,N[2],px+n-1,v,1,1);P(g,N[0],px+n,v,1,1);P(g,'rgba(12,24,22,.26)',px+n+1,v,2,1);
+    if(lapang(x-1,y)&&lebarSela(v,px))helai(px,v);}
+  if(r)for(let j=0;j<T;j++){const v=py+j, n=lebarPematang(v,px+T,2,3);
+    P(g,N[1],px+T-n-1,v,1,1);P(g,N[4],px+T-n,v,1,1);P(g,N[3],px+T-n+1,v,n-1,1);
+    if(lapang(x+1,y)&&lebarSela(v,px+T))helai(px+T-1,v);}
+  if(a)for(let i=0;i<T;i++){const u=px+i, n=lebarPematang(u,py,3,4);
+    P(g,N[4],u,py,1,1);P(g,N[3],u,py+1,1,n-2);P(g,N[2],u,py+n-1,1,1);P(g,N[0],u,py+n,1,1);P(g,'rgba(12,24,22,.30)',u,py+n+1,1,2);
+    if(lapang(x,y-1)&&lebarSela(u,py))helai(u,py);}
+  if(b)for(let i=0;i<T;i++){const u=px+i, n=lebarPematang(u,py+T,2,3);
+    P(g,s<3?campur(NADA_AIR[s][2],'#dff0ea',s?.28:.06):N[1],u,py+T-n-1,1,1);P(g,N[4],u,py+T-n,1,1);P(g,N[3],u,py+T-n+1,1,n-1);
+    if(lapang(x,y+1)&&lebarSela(u,py+T))helai(u,py+T-1);}
+  if(a)for(let i=0;i<2;i++)rumputPematang(g,px+1+i*8+Math.floor(_acak(x*3+i,y,161)*5),py+1,S0);
+  if(l&&_acak(x,y,162)<.7)rumputPematang(g,px-1,py+2+Math.floor(_acak(x,y,163)*10),S0);
+  if(r&&_acak(x,y,164)<.5)rumputPematang(g,px+T-3,py+2+Math.floor(_acak(x,y,165)*10),S0);
 }
-const SALUR=['#5f452b','#2a6276','#34788a','#4e95a0'];
+const SALUR=['','#2a6276','#34788a','#4e95a0'];
 function buildBG5(){
   const g=bg5c, SS=SN(), NR=nadaRumput(SS);
   P(g,SS.floor,0,0,W,H);
@@ -7081,7 +7101,7 @@ function buildBG5(){
     const px=tx*T, py=ty*T, c=MAP5[ty][tx], p=petakDi(tx,ty);
     if(p)catPetakAir(g,tx,ty,tahapPadi(p.i),c);
     else if(JALAN5.has(tx+','+ty))catJalan(g,tx,ty,TANAH5,NR,SS,RUMPUT5);
-    else if(c==='#')catPetakAir(g,tx,ty,3,'');
+    else if(c==='#')catPetakAir(g,tx,ty,3,'#');
     else if(c==='.'){
       const gr=_acak(tx,ty,121), bx=px+2+Math.floor(_acak(tx,ty,122)*9), by=py+4+Math.floor(_acak(tx,ty,123)*8);
       if(gr<0.34){                                         // rumpun rumput pematang, sama dengan area luar
@@ -7093,15 +7113,14 @@ function buildBG5(){
     }
   }
   catKandang(g);
-  /* pinggir sawah tetangga: tepi tanahnya menghadap ke dalam */
-  P(g,'#62482d',T-2,2*T,1,5*T);P(g,'#8f6e47',T-1,2*T,1,5*T);P(g,'#62482d',T-2,8*T,1,10*T);P(g,'#8f6e47',T-1,8*T,1,10*T);
-  for(const [a,b] of [[2,7],[8,WEST_IN.y],[WEST_IN.y+1,ROWS-1]]){P(g,'#8f6e47',(COLS-1)*T,a*T,1,(b-a)*T);P(g,'#62482d',(COLS-1)*T+1,a*T,1,(b-a)*T);}
-  P(g,'#7d5f3c',T,(ROWS-1)*T,W-2*T,1);P(g,'#62482d',T,(ROWS-1)*T+1,W-2*T,2);P(g,'#41301e',T,(ROWS-1)*T+3,W-2*T,1);
   /* saluran irigasi, mendatar menembus peta */
   {const y=7*T;
-    P(g,'#8f6e47',0,y,W,1);P(g,SALUR[0],0,y+1,W,3);P(g,'#3b2c1e',0,y+4,W,1);
     P(g,SALUR[1],0,y+5,W,3);P(g,SALUR[2],0,y+8,W,4);P(g,SALUR[3],0,y+12,W,1);P(g,'#a8dcd2',0,y+13,W,1);
-    P(g,'#6b5032',0,y+14,W,1);P(g,'#8f6e47',0,y+15,W,1);
+    const N=nadaTanah(SS), helai=(u,v)=>P(g,NR[RUMPUT5[v*W+u]],u,v);                           // tebing tanah, bibirnya berumput
+    for(let x=0;x<W;x++){const n=lebarPematang(x,y,0,2), m=lebarPematang(x,y+14,4,5), k=lebarSela(x,y+15);
+      for(let j=0;j<n;j++)helai(x,y+j);
+      P(g,N[4],x,y+n,1,1);P(g,N[3],x,y+n+1,1,1);P(g,N[2],x,y+n+2,1,Math.max(1,m-n-2));P(g,N[0],x,y+m,1,1);
+      P(g,N[2],x,y+14,1,1);if(k)helai(x,y+15);else P(g,N[4],x,y+15,1,1);}
     for(let x=4;x<W;x+=23){const o=Math.floor(_acak(x,7,131)*12);                              // batu di tebing
       P(g,'#666e7a',x+o,y+1,4,2);P(g,'#939ba6',x+o,y+1,3,1);P(g,'#3f4651',x+o,y+3,4,1);}}
   for(const x of JEMBATAN)P(g,'rgba(10,24,30,.42)',x*T+1,7*T+5,T+2,10);
