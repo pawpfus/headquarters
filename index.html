@@ -87,18 +87,14 @@
   #btnTas{position:fixed;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));z-index:31;
     width:46px;height:46px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;
     background:rgba(12,20,28,.72);border:1px solid var(--line);touch-action:manipulation;}
-  #btnTas canvas,#koin canvas{image-rendering:pixelated;display:block;}
+  #btnTas canvas{image-rendering:pixelated;display:block;}
   #btnTas:active{background:rgba(40,90,120,.6);transform:translateY(1px);}
   #btnTas:focus-visible{outline:2px solid #4ce0ff;outline-offset:2px;}
   #btnTas b{position:absolute;right:-3px;top:-3px;min-width:18px;padding:2px 4px;font:inherit;font-size:10px;line-height:14px;
     color:#241608;background:#f2c14a;border-radius:9px;text-align:center;}
   #btnTas b[hidden]{display:none;}
   body.mobile #btnTas{left:calc(98px + env(safe-area-inset-left));bottom:calc(46px + env(safe-area-inset-bottom));}
-  #koin{display:flex;align-items:center;gap:7px;padding:5px 9px 5px 7px;margin:-3px -5px 0 0;border-radius:15px;background:rgba(8,12,18,.78);font-size:15px;letter-spacing:1px;color:#f6d98a;}
-  #koin.denyut{animation:denyut .32s ease-out;}
-  @keyframes denyut{40%{transform:scale(1.18);}}
-  @media (prefers-reduced-motion:reduce){#koin.denyut{animation:none;}}
-  body.minigame #btnTas,body.minigame #koin{display:none;}
+  body.minigame #btnTas{display:none;}
 
   /* ---------- menu overlay ---------- */
   #menu{position:fixed;inset:0;z-index:40;display:none;
@@ -139,6 +135,7 @@
     box-shadow:inset 0 0 0 2px #b79f70,inset 0 0 0 4px #f1e6c6;scrollbar-color:#a5895c #d8c79c;}
   .buku .ikhtisar{display:flex;flex-wrap:wrap;gap:4px 26px;font-size:13px;margin:0 0 14px;padding-bottom:10px;border-bottom:2px dashed #b79f70;}
   .buku .ikhtisar b{font-weight:400;color:#8a3f20;}
+  .buku .ikhtisar canvas{display:inline-block;vertical-align:-4px;margin-right:6px;image-rendering:pixelated;}
   .buku .baris{display:grid;grid-template-columns:104px 1fr auto;gap:4px 16px;align-items:center;padding:9px 0;border-bottom:1px solid #cdb98a;}
   .buku .baris:last-child{border-bottom:0;}
   .buku .pig{background:#2b5c74;box-shadow:inset 0 0 0 2px #1d4356;}
@@ -199,7 +196,6 @@
     <div class="title">HEADQUARTERS</div>
     <div class="floor" id="floorTag">LANTAI 1 · RUANG KERJA</div>
   </div>
-  <div id="koin" aria-label="Koin"><span aria-live="polite"></span></div>
 </header>
 
 <div id="stage"><canvas id="game" width="240" height="240"></canvas></div>
