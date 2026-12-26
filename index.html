@@ -84,6 +84,22 @@
   body.mobile #game{box-shadow:none;}
   body.mobile #banner{display:none;}  /* tertutup analog — buka tool: ketuk mejanya lagi */
 
+  #btnTas{position:fixed;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));z-index:31;
+    width:46px;height:46px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;
+    background:rgba(12,20,28,.72);border:1px solid var(--line);touch-action:manipulation;}
+  #btnTas canvas,#koin canvas{image-rendering:pixelated;display:block;}
+  #btnTas:active{background:rgba(40,90,120,.6);transform:translateY(1px);}
+  #btnTas:focus-visible{outline:2px solid #4ce0ff;outline-offset:2px;}
+  #btnTas b{position:absolute;right:-3px;top:-3px;min-width:18px;padding:2px 4px;font:inherit;font-size:10px;line-height:14px;
+    color:#241608;background:#f2c14a;border-radius:9px;text-align:center;}
+  #btnTas b[hidden]{display:none;}
+  body.mobile #btnTas{left:calc(98px + env(safe-area-inset-left));bottom:calc(46px + env(safe-area-inset-bottom));}
+  #koin{display:flex;align-items:center;gap:7px;padding:5px 9px 5px 7px;margin:-3px -5px 0 0;border-radius:15px;background:rgba(8,12,18,.78);font-size:15px;letter-spacing:1px;color:#f6d98a;}
+  #koin.denyut{animation:denyut .32s ease-out;}
+  @keyframes denyut{40%{transform:scale(1.18);}}
+  @media (prefers-reduced-motion:reduce){#koin.denyut{animation:none;}}
+  body.minigame #btnTas,body.minigame #koin{display:none;}
+
   /* ---------- menu overlay ---------- */
   #menu{position:fixed;inset:0;z-index:40;display:none;
     background:rgba(3,5,9,.88);backdrop-filter:blur(3px);
@@ -105,53 +121,74 @@
     color:var(--dim);background:none;border:1px solid rgba(90,190,230,.14);padding:9px;cursor:pointer;}
 
   /* ---------- buku lapangan ---------- */
-  #buku{position:fixed;inset:0;z-index:41;display:none;align-items:center;justify-content:center;
+  .buku{position:fixed;inset:0;z-index:41;display:none;align-items:center;justify-content:center;
     background:rgba(3,5,9,.80);padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));}
-  #buku.open{display:flex;}
-  #buku canvas{image-rendering:pixelated;display:block;}
-  #buku .jilid{position:relative;width:min(760px,100%);height:min(620px,100%);display:flex;flex-direction:column;
+  .buku.open{display:flex;}
+  .buku canvas{image-rendering:pixelated;display:block;}
+  .buku .jilid{position:relative;width:min(760px,100%);height:min(620px,100%);display:flex;flex-direction:column;
     background:#5a3526;padding:12px 12px 14px;
     box-shadow:inset 0 0 0 2px #2c1812,inset 0 4px 0 2px #855740,inset 0 -5px 0 2px #3d2218,0 0 0 3px #120906,0 26px 70px rgba(0,0,0,.7);}
-  #buku .atas{display:flex;align-items:flex-end;gap:6px;padding:4px 6px 0;}
-  #buku .atas h2{margin:0 auto 9px 4px;font-size:15px;font-weight:400;letter-spacing:3px;color:#f0dfb6;}
-  #buku .tab{font:inherit;font-size:12px;letter-spacing:2px;border:0;cursor:pointer;color:#f6ead0;
+  .buku .atas{display:flex;align-items:flex-end;gap:6px;padding:4px 6px 0;}
+  .buku .atas h2{margin:0 auto 9px 4px;font-size:15px;font-weight:400;letter-spacing:3px;color:#f0dfb6;}
+  .buku .tab{font:inherit;font-size:12px;letter-spacing:2px;border:0;cursor:pointer;color:#f6ead0;
     padding:9px 14px 10px;min-height:38px;opacity:.72;box-shadow:inset 0 2px 0 rgba(255,255,255,.22);}
-  #buku .tab[aria-selected=true]{opacity:1;padding-bottom:15px;margin-bottom:-1px;}
-  #buku .tab:focus-visible,#buku .tutup:focus-visible{outline:2px solid #ffd98a;outline-offset:2px;}
-  #buku .t0{background:#2f6480;} #buku .t1{background:#4a7534;} #buku .t2{background:#a0522e;}
-  #buku .hal{flex:1;min-height:0;overflow-y:auto;background:#e6d8b2;color:#3a2a1c;padding:18px 20px 22px;
+  .buku .tab[aria-selected=true]{opacity:1;padding-bottom:15px;margin-bottom:-1px;}
+  .buku .tab:focus-visible,.buku .tutup:focus-visible{outline:2px solid #ffd98a;outline-offset:2px;}
+  .buku .t0{background:#2f6480;} .buku .t1{background:#4a7534;} .buku .t2{background:#a0522e;} .buku .t3{background:#86691f;}
+  .buku .hal{flex:1;min-height:0;overflow-y:auto;background:#e6d8b2;color:#3a2a1c;padding:18px 20px 22px;
     box-shadow:inset 0 0 0 2px #b79f70,inset 0 0 0 4px #f1e6c6;scrollbar-color:#a5895c #d8c79c;}
-  #buku .ikhtisar{display:flex;flex-wrap:wrap;gap:4px 26px;font-size:13px;margin:0 0 14px;padding-bottom:10px;border-bottom:2px dashed #b79f70;}
-  #buku .ikhtisar b{font-weight:400;color:#8a3f20;}
-  #buku .baris{display:grid;grid-template-columns:104px 1fr auto;gap:4px 16px;align-items:center;padding:9px 0;border-bottom:1px solid #cdb98a;}
-  #buku .baris:last-child{border-bottom:0;}
-  #buku .pig{background:#2b5c74;box-shadow:inset 0 0 0 2px #1d4356;}
-  #buku .pig.tanah{background:#cfbd8f;box-shadow:inset 0 0 0 2px #b79f70;}
-  #buku .nm{font-size:15px;letter-spacing:2px;}
-  #buku .ds{font-size:12px;line-height:1.45;color:#6b563c;margin-top:2px;}
-  #buku .ang{text-align:right;font-size:12px;color:#6b563c;white-space:nowrap;line-height:1.45;}
-  #buku .ang b{display:block;font-weight:400;font-size:20px;color:#8a3f20;}
-  #buku .belum .nm,#buku .belum .ds{color:#8d7a58;}
-  #buku h3{margin:0 0 9px;font-size:13px;font-weight:400;letter-spacing:2px;color:#8a3f20;}
-  #buku .petak{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:12px 8px;}
-  #buku .petak>div{text-align:center;}
-  #buku .petak canvas{margin:0 auto 6px;}
-  #buku .petak .nm{font-size:13px;letter-spacing:1px;} #buku .petak .ds{margin-top:0;font-size:13px;color:#8a3f20;}
-  #buku .pig{max-width:100%;}
-  #buku .peta{width:min(100%,540px);height:auto;margin:0 auto;box-shadow:0 0 0 3px #7a5a3a;}
-  #buku .petak+h3{margin-top:18px;}
-  #buku .bilah{height:14px;background:#c3ae7e;box-shadow:inset 0 0 0 2px #8d7447;margin:0 0 14px;}
-  #buku .bilah i{display:block;height:100%;background:#5d8f3c;box-shadow:inset 0 2px 0 #8fbf5c,inset 0 -3px 0 #3d6627;}
-  #buku .catatan{font-size:12px;line-height:1.5;color:#6b563c;margin:14px 0 0;}
-  #buku .tutup{font:inherit;font-size:12px;letter-spacing:2px;color:#f0dfb6;background:#3d2218;border:0;
+  .buku .ikhtisar{display:flex;flex-wrap:wrap;gap:4px 26px;font-size:13px;margin:0 0 14px;padding-bottom:10px;border-bottom:2px dashed #b79f70;}
+  .buku .ikhtisar b{font-weight:400;color:#8a3f20;}
+  .buku .baris{display:grid;grid-template-columns:104px 1fr auto;gap:4px 16px;align-items:center;padding:9px 0;border-bottom:1px solid #cdb98a;}
+  .buku .baris:last-child{border-bottom:0;}
+  .buku .pig{background:#2b5c74;box-shadow:inset 0 0 0 2px #1d4356;}
+  .buku .pig.tanah{background:#cfbd8f;box-shadow:inset 0 0 0 2px #b79f70;}
+  .buku .nm{font-size:15px;letter-spacing:2px;}
+  .buku .ds{font-size:12px;line-height:1.45;color:#6b563c;margin-top:2px;}
+  .buku .ang{text-align:right;font-size:12px;color:#6b563c;white-space:nowrap;line-height:1.45;}
+  .buku .ang b{display:block;font-weight:400;font-size:20px;color:#8a3f20;}
+  .buku .belum .nm,.buku .belum .ds{color:#8d7a58;}
+  .buku h3{margin:0 0 9px;font-size:13px;font-weight:400;letter-spacing:2px;color:#8a3f20;}
+  .buku .petak{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:12px 8px;}
+  .buku .petak>div{text-align:center;}
+  .buku .petak canvas{margin:0 auto 6px;}
+  .buku .petak .nm{font-size:13px;letter-spacing:1px;} .buku .petak .ds{margin-top:0;font-size:13px;color:#8a3f20;}
+  .buku .pig{max-width:100%;}
+  .buku .peta{width:min(100%,540px);height:auto;margin:0 auto;box-shadow:0 0 0 3px #7a5a3a;}
+  .buku .petak+h3{margin-top:18px;}
+  .buku .bilah{height:14px;background:#c3ae7e;box-shadow:inset 0 0 0 2px #8d7447;margin:0 0 14px;}
+  .buku .bilah i{display:block;height:100%;background:#5d8f3c;box-shadow:inset 0 2px 0 #8fbf5c,inset 0 -3px 0 #3d6627;}
+  .buku .catatan{font-size:12px;line-height:1.5;color:#6b563c;margin:14px 0 0;}
+  .buku .tutup{font:inherit;font-size:12px;letter-spacing:2px;color:#f0dfb6;background:#3d2218;border:0;
     margin-top:10px;min-height:40px;cursor:pointer;box-shadow:inset 0 2px 0 #6b4331;}
+  /* tas & pasar: jilid yang sama, ditambah tombol */
+  #tas .jilid{background:#4b3a24;box-shadow:inset 0 0 0 2px #241a0e,inset 0 4px 0 2px #7d6440,inset 0 -5px 0 2px #33260f,0 0 0 3px #120906,0 26px 70px rgba(0,0,0,.7);}
+  #tas .tutup{background:#33260f;box-shadow:inset 0 2px 0 #64502f;}
+  .buku .tab[hidden]{display:none;}
+  .buku h3.jarak{margin-top:20px;}
+  .buku .kosong{margin:0 0 6px;}
+  .buku .tmb{font:inherit;font-size:12px;letter-spacing:1px;min-height:40px;padding:8px 12px;border:0;cursor:pointer;
+    color:#fbf1d8;background:#7c4423;box-shadow:inset 0 2px 0 #a96a40,inset 0 -3px 0 #55290f;}
+  .buku .tmb:active{transform:translateY(1px);}
+  .buku .tmb:disabled{color:#8d7a58;background:#d3c193;box-shadow:inset 0 0 0 1px #b79f70;cursor:default;transform:none;}
+  .buku .tmb:focus-visible,.buku .kotak:focus-visible{outline:2px solid #2f6480;outline-offset:2px;}
+  .buku .dagang{grid-template-columns:78px 1fr auto;}
+  .buku .aksi{display:flex;gap:8px;}
+  .buku .dagang .pig{max-width:100%;height:auto;}
+  .buku .hal>.tmb{margin-bottom:6px;}
+  .buku .kotak{font:inherit;color:inherit;background:none;border:0;padding:8px 2px;text-align:center;}
+  .buku button.kotak{cursor:pointer;}
+  .buku .kotak[aria-pressed=true]{background:#d8c491;box-shadow:inset 0 0 0 2px #5d8f3c;}
+  .buku .hal:focus{outline:none;}
   @media (max-width:560px){
-    #buku .jilid{padding:10px 8px 10px;} #buku .hal{padding:14px 12px 18px;}
-    #buku .atas{flex-wrap:wrap;} #buku .atas h2{width:100%;margin:2px 4px 8px;}
-    #buku .tab{flex:1;padding-left:6px;padding-right:6px;}
-    #buku .baris{grid-template-columns:84px 1fr;gap:2px 12px;}
-    #buku .baris .pig{grid-row:1/3;}
-    #buku .ang{grid-column:2;text-align:left;} #buku .ang b{display:inline;font-size:15px;margin-right:6px;}
+    .buku .jilid{padding:10px 8px 10px;} .buku .hal{padding:14px 12px 18px;}
+    .buku .atas{flex-wrap:wrap;} .buku .atas h2{width:100%;margin:2px 4px 8px;}
+    .buku .tab{flex:1;padding-left:6px;padding-right:6px;}
+    .buku .baris{grid-template-columns:84px 1fr;gap:2px 12px;}
+    .buku .baris .pig{grid-row:1/3;}
+    .buku .ang{grid-column:2;text-align:left;} .buku .ang b{display:inline;font-size:15px;margin-right:6px;}
+    .buku .dagang{grid-template-columns:62px 1fr;} .buku .dagang .pig{grid-row:1/3;} .buku .aksi{grid-column:2;margin-top:4px;}
+    .buku .tmb{flex:1;padding:8px 6px;}
   }
 </style>
 </head>
@@ -162,6 +199,7 @@
     <div class="title">HEADQUARTERS</div>
     <div class="floor" id="floorTag">LANTAI 1 · RUANG KERJA</div>
   </div>
+  <div id="koin" aria-label="Koin"><span aria-live="polite"></span></div>
 </header>
 
 <div id="stage"><canvas id="game" width="240" height="240"></canvas></div>
@@ -179,14 +217,28 @@
 
 <div id="stick"><div id="knob"></div></div>
 <button id="btnJump" type="button">JUMP</button>
+<button id="btnTas" type="button" title="Tas (I)" aria-label="Buka tas"><b hidden></b></button>
 
-<div id="buku" role="dialog" aria-modal="true" aria-label="Buku lapangan">
+<div id="buku" class="buku" role="dialog" aria-modal="true" aria-label="Buku lapangan">
   <div class="jilid">
     <div class="atas">
       <h2>BUKU LAPANGAN</h2>
       <button type="button" class="tab t0" role="tab">IKAN</button>
       <button type="button" class="tab t1" role="tab">BIBIT</button>
       <button type="button" class="tab t2" role="tab">HUTAN</button>
+      <button type="button" class="tab t3" role="tab">SAWAH</button>
+    </div>
+    <div class="hal" tabindex="-1"></div>
+    <button type="button" class="tutup">TUTUP</button>
+  </div>
+</div>
+
+<div id="tas" class="buku" role="dialog" aria-modal="true" aria-label="Tas dan pasar tani">
+  <div class="jilid">
+    <div class="atas">
+      <h2>TAS</h2>
+      <button type="button" class="tab t2" role="tab" data-hal="jual">JUAL</button>
+      <button type="button" class="tab t1" role="tab" data-hal="beli">BELI</button>
     </div>
     <div class="hal" tabindex="-1"></div>
     <button type="button" class="tutup">TUTUP</button>

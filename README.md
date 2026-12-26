@@ -23,11 +23,18 @@ ordner keluar. Dari balik railing tepi dek, lantai kerja di bawah terlihat samar
 Cuaca (hujan, petir, kawanan burung, pelangi, bintang jatuh) tampak di jendela kedua
 lantai, jadi keduanya terasa satu bangunan.
 
+## Kebun, sawah, dan pasar
+
+Di balik pagar barat halaman ada sawah, kandang ayam, saung, dan pasar tani. Hasil kebun,
+padi, telur, mangga, dan ikan masuk ke tas, lalu dijual di pasar. Koinnya untuk membeli
+benih dan ayam. Harga, lama tumbuh, dan hasil tiap jenis ada di tabel `BARANG` di `app.js`.
+Semua catatan disimpan di perangkat (localStorage).
+
 ## Tools yang terhubung
 
 | Stasiun | Lantai | Tujuan |
 |---|---|---|
-| DAYDAYREPORT | 1 | https://hari-hari-laporan-v2.vercel.app/ |
+| DAYDAYREPORT | Sawah (saung) | https://www.hari-hari-laporan.app/ |
 | EVIDENCE | 1 | https://evidenlcs.vercel.app/ |
 | DIFFUSION REPORT | 1 | https://laporandiseminasi.vercel.app/ |
 | AREA SAMPLING | 1 | https://ksapendampingan.vercel.app/ |
@@ -45,6 +52,7 @@ lantai, jadi keduanya terasa satu bangunan.
 - **ENTER di depan lift** — naik/turun lantai
 - **SPASI / Z** — lompat
 - **M / ESC** — daftar akses cepat semua tools
+- **I / tombol tas** — isi tas dan pilihan benih
 
 ## Menambah stasiun baru
 
